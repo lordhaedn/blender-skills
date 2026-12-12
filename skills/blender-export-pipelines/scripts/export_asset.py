@@ -9,7 +9,7 @@ restored after; `objects` in the report lists what was really written.
 Usage:
   blender -b f.blend -P export_asset.py -- --preset unreal --objects SM_Crate --out //export/SM_Crate.fbx
       [--collection Export] [--batch] [--no-anim] [--draco] [--set key=value ...]
-  MCP: import export_asset; print(export_asset.run(preset="godot", objects=["Hero"], out="//export/Hero.glb"))
+  Blender Lab MCP (execute_blender_code): import export_asset; result = export_asset.run(preset="godot", objects=["Hero"], out="//export/Hero.glb")
 GLB results include a parsed summary (meshes, materials, images, animations, skins, extensions).
 """
 import json

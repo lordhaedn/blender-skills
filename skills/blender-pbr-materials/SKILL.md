@@ -4,7 +4,7 @@ description: Wire a PBR material from texture maps or a measured preset in Blend
 license: MIT
 metadata:
   author: blender-agent-skills
-  version: "2.0.0"
+  version: "2.1.0"
 ---
 
 # Physically based materials

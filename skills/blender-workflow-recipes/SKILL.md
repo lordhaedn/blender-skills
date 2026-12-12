@@ -4,7 +4,7 @@ description: Plan complete multi-stage Blender projects such as a game-ready cha
 license: MIT
 metadata:
   author: blender-agent-skills
-  version: "2.0.0"
+  version: "2.1.0"
 ---
 
 # Plan multi-stage Blender work

@@ -10,7 +10,7 @@ Usage:
   blender -b f.blend -P make_lods.py -- --objects SM_Crate [--ratios 0.5 0.25 0.125]
       [--mode collapse|planar|unsubdiv] [--angles 5 10 20]
       [--symmetry] [--cleanup] [--rename] [--collection LODs] [--save out.blend]
-  MCP: import make_lods; print(make_lods.run(objects=["SM_Crate"], ratios=[0.5, 0.2]))
+  Blender Lab MCP (execute_blender_code): import make_lods; result = make_lods.run(objects=["SM_Crate"], ratios=[0.5, 0.2])
 """
 import os
 import re

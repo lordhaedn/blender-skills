@@ -8,7 +8,7 @@ Usage:
   blender -b -P batch_process.py -- --in "src/*.blend" --op script --script skills/blender-asset-qa/scripts/qa_check.py
       --kwargs '{"profile":"game"}' [--save-to out/]
   parallel: run N processes with --shard 0/4, 1/4, 2/4, 3/4
-  Background only. Each input replaces the current file.
+  Headless only: each input replaces the current file; never run it in a live session.
 Prints one JSON line per file (@@JSON@@ when run via run_in_blender.py) and a summary.
 """
 import glob

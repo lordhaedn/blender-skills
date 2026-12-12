@@ -6,7 +6,7 @@ Usage:
       --require skin animation --names Body --dimensions 0.6 0.35 1.8 --tolerance 0.02
   blender -b --factory-startup rig.blend -P check_export.py -- --file //Hero.glb --source-objects Body
       --frames 1-25:3 --position-tol 0.0001 --require skin morphs animation
-Background only. Reads the source first when requested, then resets this process. No scene save.
+Headless only: reads the source first when requested, then resets this process. No scene save.
 """
 import contextlib
 import math

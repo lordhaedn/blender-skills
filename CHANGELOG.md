@@ -4,6 +4,21 @@
 
 - Removed the standalone installer and its package metadata. Install from a checkout with the Bash or PowerShell installer.
 
+## [2.1.0] - 2026-12-12
+
+### Live transport
+
+- The runner now prefers the official Blender Lab MCP add-on (`projects.blender.org/lab/blender_mcp`) when a live Blender answers its socket, and falls back to the headless CLI automatically. `--live` requires MCP and exits 2 when it is unavailable; `--cli` never probes the socket.
+- Every tool runs through its own parser inside Blender, so options, defaults and `--help` JSON stay identical on both backends, except the runner-level live `--save` checkpoint. The final result reports `backend` (`mcp` or `cli`), `live_file` for MCP and a `fallback` reason when auto mode could not reach the live session.
+- A live `--save` writes a checkpoint copy with `copy=True` and leaves the open scene's filepath unchanged. CLI `--save` still adopts the new filepath in that disposable process.
+- `batch_process` and `check_export` always stay headless because they replace the open file; `track_camera` is live-only. `track_camera` now has a real runner entry point (`--clip`, `--focal`, `--sensor`, and the other solve options), so the positional script path reaches `run()` in a live session instead of returning a fixed error. `--blend` uses MCP only when the live file resolves to the same path. A tool failure after MCP accepted the request is never retried on the CLI.
+
+### Documentation and tests
+
+- Added [the Blender Lab MCP reference](skills/blender-core/references/live-mcp.md) with the socket protocol, fallback matrix, verified versions, safety rules and troubleshooting.
+- Updated all tool docstrings, the core skill guide, README and AGENTS guidance to name Blender Lab MCP and distinguish live-only from headless-only tools.
+- Added host unit tests with a fake null-delimited server and an opt-in live suite: `python tools/run_tests.py --live` skips when no MCP handshake succeeds.
+
 ## [2.0.0] - 2026-12-12
 
 ### Agent workflows

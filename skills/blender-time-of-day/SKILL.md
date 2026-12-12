@@ -4,7 +4,7 @@ description: Light a Blender scene for dawn, golden hour, sunset, a moonlit nigh
 license: MIT
 metadata:
   author: blender-agent-skills
-  version: "2.0.0"
+  version: "2.1.0"
 ---
 
 # Time of day and atmosphere

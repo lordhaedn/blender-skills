@@ -4,7 +4,7 @@ Usage:
   blender -b -P splat.py -- --file scan.ply --header-only
   blender -b -P splat.py -- --file scan.spz --max-points 3000000 --save scan.blend
   blender -b scan.blend -P splat.py -- --object scan --min-opacity 0.02 --copy Trimmed --save trim.blend
-  MCP: splat.run(object="scan", bounds=[-2,-2,0,2,2,3])
+  Blender Lab MCP (execute_blender_code): result = splat.run(object="scan", bounds=[-2,-2,0,2,2,3])
 """
 import gzip
 import os

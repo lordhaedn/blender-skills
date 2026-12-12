@@ -2,7 +2,7 @@
 
 Usage:
   blender -b [file.blend] -P env_report.py -- [--limit 20] [--match Hero*]
-  MCP: import env_report; print(env_report.run())
+  Blender Lab MCP (execute_blender_code): import env_report; result = env_report.run()
 """
 from fnmatch import fnmatchcase
 import os

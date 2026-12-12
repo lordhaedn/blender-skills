@@ -62,6 +62,7 @@ CASES = [
     ("find why the character has broken deformation after a round-trip FBX export", "blender-interchange-qa"),
     ("did morph targets and animated vertex positions survive the export", "blender-interchange-qa"),
     ("which tools can I use to inspect the open blend via MCP", "blender-core"),
+    ("run this in the open Blender and fall back to the CLI if it's closed", "blender-core"),
     ("debug a manifest error and registration when I reload this extension", "blender-addon-development"),
     ("check missing textures and flipped normals before delivery", "blender-asset-qa"),
     ("the elbows collapse at the joints during IK stress poses", "blender-character-rigging"),

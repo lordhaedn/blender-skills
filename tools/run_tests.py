@@ -2,6 +2,7 @@
 """Run the headless Blender test suite.
 
 Usage: python tools/run_tests.py [name-filter]     (BLENDER_EXE overrides discovery)
+       python tools/run_tests.py --live [name-filter]  (opt-in, needs a live Blender Lab MCP)
 """
 import pathlib
 import subprocess
@@ -13,6 +14,14 @@ from run_in_blender import find_blender, to_windows_path  # noqa: E402
 
 
 def main():
+    argv = sys.argv[1:]
+    if "--live" in argv:
+        argv = [arg for arg in argv if arg != "--live"]
+        cmd = [sys.executable, "-m", "unittest", "discover", "-s", str(ROOT / "tests"),
+               "-p", "test_live_bridge.py", "-v"]
+        if argv:
+            cmd += ["-k", argv[0]]
+        return subprocess.run(cmd, cwd=str(ROOT)).returncode
     exe = find_blender()
     if not exe:
         print("Blender not found; set BLENDER_EXE")

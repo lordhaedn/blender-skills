@@ -2,11 +2,14 @@
 both ways, drop short tracks, solve (keyframes auto-picked), drop high-error tracks, re-solve, and set
 up the 3D scene (camera with Camera Solver, footage as background, frame range).
 
-Motion-tracking operators need a Clip Editor, so this runs in a live session with a window (blender-mcp
-or the UI); it borrows the largest area as a Clip Editor and restores it. Background mode (-b) returns
-an error. Give the real focal length and sensor width when known: the solve is far more stable.
-Usage (live/MCP only):
-  import track_camera; print(track_camera.run(clip="C:/shots/sh010.mp4", focal=35, sensor=36))
+Motion-tracking operators need a Clip Editor, so this runs in a live Blender Lab MCP
+session with a window (or the UI); it borrows the largest area as a Clip Editor and
+restores it. Background mode (-b) returns an error. Give the real focal length and
+sensor width when known: the solve is far more stable.
+Usage:
+  python skills/blender-core/scripts/run_in_blender.py --live \
+    skills/blender-video-editing/scripts/track_camera.py -- --clip shot.mp4 --focal 35 --sensor 36
+  Blender Lab MCP (execute_blender_code): import track_camera; result = track_camera.run(clip="C:/shots/sh010.mp4", focal=35, sensor=36)
   track_camera.run(clip=..., tripod=True)               # nodal pans: rotation-only solve
   run(clip, focal=None, sensor=None, threshold=0.3, min_distance=60, min_frames=10, max_error=2.0,
       tripod=False, setup_scene=True) -> {"solve_error_px", "tracks", "bundles", ...}
@@ -23,7 +26,7 @@ import _bpyx as bx  # noqa: E402
 def _clip_area():
     win = bpy.context.window or (bpy.context.window_manager.windows[0] if bpy.context.window_manager.windows else None)
     if win is None:
-        raise RuntimeError("motion tracking needs a window: run in a live session (blender-mcp/UI), not -b")
+        raise RuntimeError("motion tracking needs a window: run in a live session (Blender Lab MCP/UI), not -b")
     area = max(win.screen.areas, key=lambda a: a.width * a.height)
     return win, area
 
@@ -38,7 +41,7 @@ def _solve(ctx, clip):
 def run(clip=None, focal=None, sensor=None, threshold=0.3, min_distance=60, min_frames=10, max_error=2.0,
         tripod=False, setup_scene=True, **_):
     if bpy.app.background:
-        raise RuntimeError("motion tracking operators need a Clip Editor: run in a live session (blender-mcp)")
+        raise RuntimeError("motion tracking operators need a Clip Editor: run in a live session (Blender Lab MCP)")
     if not clip:
         raise ValueError("clip is required")
     mc = bpy.data.movieclips.load(bpy.path.abspath(clip), check_existing=True)
@@ -100,6 +103,15 @@ def run(clip=None, focal=None, sensor=None, threshold=0.3, min_distance=60, min_
 
 
 if __name__ == "__main__":
-    bx.emit({"ok": False, "error": "track_camera needs a live session with a window (import it via blender-mcp)"})
-    if bpy.app.background:
-        sys.exit(1)
+    p = bx.parser(__doc__)
+    p.add_argument("--clip", required=True, help="footage path")
+    p.add_argument("--focal", type=float, default=None)
+    p.add_argument("--sensor", type=float, default=None)
+    p.add_argument("--threshold", type=float, default=0.3)
+    p.add_argument("--min-distance", type=int, default=60)
+    p.add_argument("--min-frames", type=int, default=10)
+    p.add_argument("--max-error", type=float, default=2.0)
+    p.add_argument("--tripod", action="store_true")
+    p.add_argument("--no-setup-scene", dest="setup_scene", action="store_false", default=True)
+    p.add_argument("--save", default=None, help="checkpoint after a successful solve")
+    bx.cli(run, p)
