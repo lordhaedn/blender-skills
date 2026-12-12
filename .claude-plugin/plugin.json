@@ -2,9 +2,9 @@
   "name": "blender-agent-skills",
   "version": "2.1.0",
   "description": "32 Blender skills for modeling, materials, rigging, animation, shots and export verification in live or headless workflows.",
-  "author": { "name": "EL4CTEO" },
-  "homepage": "https://github.com/EL4CTEO/blender-skills",
-  "repository": "https://github.com/EL4CTEO/blender-skills",
+  "author": { "name": "lordhaedn" },
+  "homepage": "https://github.com/lordhaedn/blender-skills",
+  "repository": "https://github.com/lordhaedn/blender-skills",
   "license": "MIT",
   "keywords": ["blender", "bpy", "3d", "game-assets", "rigging", "pbr", "texturing", "hair", "terrain", "toon", "roblox", "unity", "unreal", "godot"]
 }

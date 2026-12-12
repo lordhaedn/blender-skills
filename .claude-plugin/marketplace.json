@@ -1,7 +1,7 @@
 {
   "name": "blender-agent-skills",
   "description": "Blender 5.2 LTS and 5.3 workflows for AI agents",
-  "owner": { "name": "EL4CTEO" },
+  "owner": { "name": "lordhaedn" },
   "plugins": [
     {
       "name": "blender-agent-skills",

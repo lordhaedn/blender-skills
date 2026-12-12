@@ -1,14 +1,6 @@
 <p align="center"><img src="assets/banner.png" width="420" alt="Blender Agent Skills"></p>
 
-<p align="center"><strong>Blender Agent Skills 2.1.0 · 32 skills · 45 headless tools</strong><br>Blender workflows for Codex, Claude Code, OpenCode, Gemini CLI, Copilot and Cursor.</p>
-
-<p align="center"><a href="https://trendshift.io/repositories/309530" target="_blank"><img src="https://trendshift.io/api/badge/trendshift/repositories/309530/daily?language=Python" alt="EL4CTEO/blender-skills on Trendshift" style="width: 250px; height: 55px;" width="250" height="55"/></a></p>
-
-<p align="center">
-  <a href="https://github.com/EL4CTEO/blender-skills/releases"><img src="https://img.shields.io/github/v/release/EL4CTEO/blender-skills" alt="release"></a>
-  <a href="https://github.com/EL4CTEO/blender-skills/actions/workflows/ci.yml"><img src="https://github.com/EL4CTEO/blender-skills/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/EL4CTEO/blender-skills" alt="MIT"></a>
-</p>
+<p align="center"><strong>Blender Agent Skills 2.1.0 · 32 skills · 45 headless tools</strong><br>Blender workflows for Codex, Claude Code, OpenCode, Gemini CLI, Copilot, and Cursor.</p>
 
 Give an agent a Blender scene and a measurable goal. It can inspect the scene, change a working copy, render evidence and check what survived export. Start with [blender-core](skills/blender-core/SKILL.md) and load the specialist for the next step.
 
@@ -37,33 +29,12 @@ Agents can discover installed commands with `--list`, query their JSON argument 
 
 ## Install
 
-Choose one method per project. Check the installed version before using the current commands. To use the exact release, [download the tagged source](https://github.com/EL4CTEO/blender-skills/releases/tag/v2.1.0).
-
-**Codex**
-
-```bash
-codex plugin marketplace add EL4CTEO/blender-skills
-codex plugin add blender-agent-skills@blender-agent-skills
-```
-
-For an existing Codex CLI installation, refresh just this marketplace and check the installed version. If the installed plugin still shows 1.x, run the `plugin add` command above again. Start a new session to load the updated catalog.
-
-```bash
-codex plugin marketplace upgrade blender-agent-skills
-codex plugin list --marketplace blender-agent-skills
-```
-
-**Claude Code**
-
-```text
-/plugin marketplace add EL4CTEO/blender-skills
-/plugin install blender-agent-skills@blender-agent-skills
-```
+Choose one method per project. Check the installed version before using the current commands.
 
 **From a checkout**
 
 ```bash
-git clone https://github.com/EL4CTEO/blender-skills
+git clone https://github.com/lordhaedn/blender-skills
 cd blender-skills
 ./install/install.sh --agent codex --project .
 ```
@@ -150,12 +121,6 @@ Use [interchange QA](skills/blender-interchange-qa/SKILL.md) to check the import
 | [`blender-asset-qa`](skills/blender-asset-qa/SKILL.md) | Check topology, UVs, weights, missing textures and multi-angle previews |
 | [`blender-workflow-recipes`](skills/blender-workflow-recipes/SKILL.md) | Plan complete assets and shots with checks between stages |
 
-## With vs without skills
-
-[Compare renders from the same model and prompts](https://el4cteo.github.io/blender-skills/comparison/).
-
-<a href="https://el4cteo.github.io/blender-skills/comparison/"><img src="docs/comparison/media/preview.jpg" alt="Concrete wall: without skills (left) vs with skills (right)"></a>
-
 ## Development
 
 Edit the shared helper in `shared/_bpyx.py` and run `python tools/sync_shared.py` after changes. See [AGENTS.md](AGENTS.md) for the execution contract and test guidance.
@@ -171,22 +136,8 @@ python tools/smoke_agent.py
 
 The routing test is a lexical regression check. The Blender suite executes real scenes and validates CLI examples against both argument parsers. The smoke test installs the skills into a temporary project and checks a saved scene, a rendered PNG and a re-imported GLB. Set `BAS_SKIP_GPU=1` on machines without a graphics context.
 
-## Star History
+## Original Credits
 
-<a href="https://star-history.com/#EL4CTEO/blender-skills&Date">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=EL4CTEO/blender-skills&type=Date&theme=dark" />
-    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=EL4CTEO/blender-skills&type=Date" />
-    <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=EL4CTEO/blender-skills&type=Date" />
-  </picture>
-</a>
-
-## Contributors
-
-<a href="https://github.com/EL4CTEO/blender-skills/graphs/contributors"><img src="https://contrib.rocks/image?repo=EL4CTEO/blender-skills" alt="Contributors"></a>
-
-## Sponsors
-
-Free and open source. If it saves you time, [sponsoring](https://github.com/sponsors/EL4CTEO) keeps it maintained. Company sponsors get a logo and link here, no paid recommendations.
+Free and open source. Forked from https://github.com/EL4CTEO/blender-skills
 
 MIT License
