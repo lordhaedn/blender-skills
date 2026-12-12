@@ -4,9 +4,9 @@ These Agent Skills support Blender 5.2 LTS and 5.3. Prefer 5.3.1 for 5.3 project
 
 ## Working in Blender
 
-- Use the live bridge for an open scene with unsaved edits. Inspect scene, mode, selection, units and targets. Never reset a user's live session to get a clean context.
-- For a reproducible job run `python skills/blender-core/scripts/run_in_blender.py --list`. Query the actual flags with `--tool NAME -- --help`. A saved input uses `--blend`. A clean scene uses `--empty`. The original positional script path still works.
-- Prefer the documented tools and inspect their JSON results. `ok` means execution, `pass` means acceptance. Use `--require-pass` for checks. Each background process ends after one invocation. Save a working copy and pass its path to the next command.
+- The runner prefers the official Blender Lab MCP add-on and falls back to a headless CLI. Use the live session for an open scene with unsaved edits; confirm scene, mode, selection, units and targets, and never reset a user's live session to get a clean context.
+- For a reproducible job use `--cli` (or any command with Blender closed). Query the actual flags with `--tool NAME -- --help`. A saved input uses `--blend`. A clean scene uses `--empty`. The original positional script path still works. Use `--live` to require MCP and exit 2 instead of falling back. `batch_process` and `check_export` always stay headless; `track_camera` is live-only.
+- Prefer the documented tools and inspect their JSON results. `ok` means execution, `pass` means acceptance. Use `--require-pass` for checks. The final JSON reports `backend` (`mcp` or `cli`) and a `fallback` reason when auto mode could not reach MCP. A live `--save` writes a checkpoint copy without re-pathing the session; a CLI `--save` adopts the new filepath in that process.
 - Finish geometry work with `blender-asset-qa` and a visual review. For exported files verify the delivery using `blender-interchange-qa`. State which render, import and target-engine checks were actually performed.
 
 ## Skills
@@ -52,5 +52,5 @@ These Agent Skills support Blender 5.2 LTS and 5.3. Prefer 5.3.1 for 5.3 project
 - Keep SKILL.md bodies near or below 2,500 tokens and descriptions at most 400 characters. Add routing prompts and update the catalog in this file, README and blender-core. Include executable examples, meaningful verification and failure recovery.
 - Verify API claims on a running Blender 5.3 build. Keep 5.2 LTS working with explicit feature checks. Track patch-specific behavior separately from API changes.
 - Run `python tools/validate_skills.py --strict`, `python tools/sync_shared.py --check`, `python tools/trigger_check.py` and `python -m unittest discover -s tests/unit`.
-- Run `python tools/run_tests.py [filter]` with `BLENDER_EXE` set for each target build. Use `BAS_SKIP_GPU=1` only without a graphics context. Include tests that fail on broken inputs, and check unrelated users, shared data and repeated runs.
+- Run `python tools/run_tests.py [filter]` with `BLENDER_EXE` set for each target build. Use `BAS_SKIP_GPU=1` only without a graphics context. Run `python tools/run_tests.py --live` against an open Blender Lab MCP session; it skips when the handshake fails. Include tests that fail on broken inputs, and check unrelated users, shared data and repeated runs.
 - Run `python tools/smoke_agent.py` to test the installed skills in a temporary project. This requires local Blender.

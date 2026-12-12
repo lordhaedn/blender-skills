@@ -3,7 +3,7 @@
 Usage:
   blender -b f.blend -P mesh_stats.py -- [--objects A B] [--budget mobile|roblox|console|pc|vr|web]
       [--include-extras]   (default: LOD1+ and collision proxies are listed but not counted)
-  MCP: import mesh_stats; print(mesh_stats.run(budget="mobile"))
+  Blender Lab MCP (execute_blender_code): import mesh_stats; result = mesh_stats.run(budget="mobile")
 """
 import os
 import re

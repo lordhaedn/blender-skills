@@ -1,21 +1,26 @@
 #!/usr/bin/env python3
-"""Run a skill script in headless Blender and print only its JSON result.
+"""Run a skill script in a live Blender Lab MCP session or headless Blender; print only its JSON result.
 
-Host-side (system Python 3.9+, no bpy). Finds Blender automatically:
-$BLENDER_EXE > PATH > standard install dirs (newest version wins), including
-WSL2 + Windows Blender. On WSL2, WSL paths passed to a Windows blender.exe are
-converted with wslpath.
+Host-side (system Python 3.9+, no bpy). Prefers the Blender Lab MCP add-on when a
+live Blender answers its socket, otherwise falls back to a headless process unless
+--live is given. --cli always uses the headless path.
+
+Finds Blender automatically: $BLENDER_EXE > PATH > standard install dirs (newest
+version wins), including WSL2 + Windows Blender. On WSL2, WSL paths passed to a
+Windows blender.exe are converted with wslpath.
 
 Usage:
   python run_in_blender.py --list
   python run_in_blender.py --empty --tool splat -- --file scan.spz --save scan.blend
   python run_in_blender.py --tool qa_check -- --help
-  python run_in_blender.py --blend FILE --tool qa_check --require-pass -- --objects Chair
+  python run_in_blender.py --live --blend FILE --tool qa_check --require-pass -- --objects Chair
+  python run_in_blender.py --cli --blend FILE --tool qa_check -- --objects Chair
   python run_in_blender.py [--blend FILE] [--user-prefs] SCRIPT.py [-- script args]
   python run_in_blender.py --expr "import bpy; print(bpy.app.version_string)"
   python run_in_blender.py --which          # print the Blender path it would use
-Exit codes: 0 ran, 1 execution failed, 2 invalid request or Blender unavailable,
-3 --require-pass was requested and the last result did not have pass=true.
+Exit codes: 0 ran, 1 execution failed, 2 invalid request, Blender unavailable or a
+required live session missing, 3 --require-pass was requested and the last result
+did not have pass=true.
 """
 import argparse
 from collections import deque
@@ -29,7 +34,12 @@ import shutil
 import subprocess
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import mcp_live  # noqa: E402
+
 MARK = "@@JSON@@"
+HEADLESS_ONLY = {"batch_process", "check_export"}
+LIVE_ONLY = {"track_camera"}
 
 
 def catalog():
@@ -37,7 +47,7 @@ def catalog():
     root = Path(__file__).absolute().parents[2]
     tools = {}
     for path in sorted(root.glob("blender-*/scripts/*.py")):
-        if path.name.startswith("_") or path.stem in {"run_in_blender", "track_camera"}:
+        if path.name.startswith("_") or path.stem in {"run_in_blender", "mcp_live", "track_camera"}:
             continue
         if (path.parents[1] / "SKILL.md").is_file():
             if path.stem in tools:
@@ -225,6 +235,11 @@ def argument_parser():
     scene.add_argument("--blend", metavar="FILE")
     scene.add_argument("--empty", action="store_true", help="start without the factory cube, camera or light")
     parser.add_argument("--user-prefs", action="store_true")
+    transport = parser.add_mutually_exclusive_group()
+    transport.add_argument("--live", action="store_true",
+                           help="require the open Blender Lab MCP session (exit 2 when unavailable)")
+    transport.add_argument("--cli", action="store_true",
+                           help="never probe Blender Lab MCP; run a headless Blender process")
     parser.add_argument("--require-pass", action="store_true", help="exit 3 unless the final check returns pass=true")
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--list", action="store_true", help="list installed headless tools without launching Blender")
@@ -233,6 +248,57 @@ def argument_parser():
     mode.add_argument("--expr", help="run a Python expression")
     mode.add_argument("script", metavar="SCRIPT.py", nargs="?", help="skill script to run")
     return parser
+
+
+def _normalized(path):
+    return os.path.normcase(os.path.realpath(os.path.abspath(os.path.expanduser(path))))
+
+
+def _windows_key(path):
+    """Compare a Windows path without touching the POSIX filesystem (WSL + Windows Blender)."""
+    return os.path.normcase(path.replace("\\", "/")).rstrip("/").lower()
+
+
+def _is_windows_path(path):
+    return bool(path) and bool(re.match(r"^[A-Za-z]:[\\/]", path))
+
+
+def live_matches(blend_arg, live_file, live_windows=False):
+    """True only when the live scene is the same file as the requested --blend."""
+    if not blend_arg or not live_file:
+        return False
+    if _is_windows_path(live_file):
+        live_key = _windows_key(live_file)
+    else:
+        live_key = _normalized(live_file)
+    candidates = {_normalized(blend_arg)}
+    if is_wsl() and live_windows:
+        candidates.add(_windows_key(to_windows_path(blend_arg, "blender.exe")))
+    return live_key in candidates
+
+
+def _emit_live_result(result, args, live_file):
+    if not isinstance(result, dict):
+        result = {"ok": False, "error": "tool returned non-dict"}
+    failed = False
+    records = result.pop("records", None)
+    if isinstance(records, list):
+        for record in records:
+            if isinstance(record, dict):
+                failed |= record.get("ok") is False
+                print(json.dumps(record, separators=(",", ":")), flush=True)
+            else:
+                failed = True
+                print(json.dumps({"ok": False, "error": "non-dict progress record"}), flush=True)
+    result["backend"] = "mcp"
+    result["live_file"] = live_file
+    print(json.dumps(result, separators=(",", ":")), flush=True)
+    failed |= result.get("ok") is False
+    if failed:
+        return 1
+    if args.require_pass and result.get("pass") is not True:
+        return 3
+    return 0
 
 
 def main():
@@ -256,13 +322,73 @@ def main():
             print(json.dumps({"ok": False, "error": f"Unknown headless tool {args.tool!r}. Check --list."}))
             return 2
         args.script = str(tools[args.tool])
+    if args.which:
+        exe = find_blender()
+        if not exe:
+            print(json.dumps({"ok": False, "error": "Blender not found; set BLENDER_EXE"}))
+            return 2
+        print(exe)
+        return 0
+
+    stem = Path(args.script).stem if args.script else None
+    fixed_cli = args.empty or args.user_prefs or args.expr is not None
+    headless_tool = stem in HEADLESS_ONLY
+    live_tool = stem in LIVE_ONLY
+
+    if args.live and fixed_cli:
+        print(json.dumps({"ok": False, "error": "--live cannot be combined with --empty, --user-prefs or --expr"}))
+        return 2
+    if args.live and headless_tool:
+        print(json.dumps({"ok": False, "error": f"{stem} must stay headless; do not pass --live"}))
+        return 2
+    if args.cli and live_tool:
+        print(json.dumps({"ok": False, "error": f"{stem} needs a live Blender Lab MCP session; do not pass --cli"}))
+        return 2
+
+    use_live, fallback, live_file, live_windows = False, None, "", False
+    if not (fixed_cli or headless_tool or args.cli):
+        try:
+            info = mcp_live.probe()
+        except mcp_live.LiveUnavailable as exc:
+            if args.live or live_tool:
+                print(json.dumps({"ok": False, "error": str(exc)}))
+                return 2
+            fallback = str(exc)
+        else:
+            live_file = info.get("filepath") or ""
+            live_windows = _is_windows_path(info.get("binary_path", ""))
+            if args.blend and not live_matches(unmangle(args.blend), live_file, live_windows):
+                reason = f"live scene is {live_file or '(unsaved)'}, not {args.blend}"
+                if args.live or live_tool:
+                    print(json.dumps({"ok": False, "error": reason}))
+                    return 2
+                fallback = reason
+            else:
+                use_live = True
+
+    if use_live:
+        script, live_rest = os.path.abspath(unmangle(args.script)), rest
+        if is_wsl() and live_windows:
+            script = to_windows_path(script, "blender.exe", force_absolute=True)
+            live_rest = convert_rest_paths(rest, "blender.exe")
+        try:
+            result = mcp_live.run_tool(script, live_rest, mcp_live.timeout_from_env())
+        except mcp_live.LiveUnavailable as exc:
+            if args.live or live_tool:
+                print(json.dumps({"ok": False, "error": str(exc)}))
+                return 2
+            fallback = str(exc)
+        except Exception as exc:  # request was accepted; never retry on the CLI
+            print(json.dumps({"ok": False, "error": f"{type(exc).__name__}: {exc}",
+                              "backend": "mcp", "live_file": live_file}))
+            return 1
+        else:
+            return _emit_live_result(result, args, live_file)
+
     exe = find_blender()
     if not exe:
         print(json.dumps({"ok": False, "error": "Blender not found; set BLENDER_EXE"}))
         return 2
-    if args.which:
-        print(exe)
-        return 0
     cmd = [exe, "-b"]
     if not args.user_prefs:
         cmd.append("--factory-startup")
@@ -276,22 +402,26 @@ def main():
     else:
         cmd += ["-P", to_windows_path(unmangle(args.script), exe)]
     cmd += ["--"] + convert_rest_paths(rest, exe)
+    extra = {"backend": "cli"}
+    if fallback:
+        extra["fallback"] = fallback
     try:
         # Keep a bounded diagnostic tail and forward each completed record immediately.
         with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                               encoding="utf-8", errors="replace") as process:
-            return _forward(process, args)
+            return _forward(process, args, extra)
     except OSError as exc:
         print(json.dumps({"ok": False, "error": f"Blender process error: {exc}"}))
         return 2
 
 
-def _forward(process, args):
+def _forward(process, args, extra=None):
     tail = deque(maxlen=15)
     free_text = [] if args.expr is not None else None
     noise = ("Blender ", "Read prefs", "Read blend", "Blender quit", "Color management")
     last = None
     failed = False
+    pending = None
     for raw in process.stdout:
         line = raw.rstrip("\r\n")
         if not line.startswith(MARK):
@@ -305,21 +435,37 @@ def _forward(process, args):
             last = json.loads(payload)
             if not isinstance(last, dict):
                 raise ValueError("expected an object")
+            payload = json.dumps(last, separators=(",", ":"))
         except ValueError:
             last = {"ok": False, "error": "Expected a JSON object after @@JSON@@", "line": payload[:200]}
             payload = json.dumps(last)
         failed |= last.get("ok") is False
-        print(payload, flush=True)
+        if extra is None:
+            print(payload, flush=True)
+        else:
+            # Stream every record but hold the last one until metadata can be merged.
+            if pending is not None:
+                print(pending, flush=True)
+            pending = payload
     code = process.wait()
+    if pending is not None:
+        last = dict(json.loads(pending), **extra)
+        print(json.dumps(last, separators=(",", ":")), flush=True)
     if free_text is not None and last is None:
         print("\n".join(free_text))
     if code and (last is None or last.get("ok") is not False):
-        print(json.dumps({"ok": False, "returncode": code, "log_tail": list(tail)}))
+        error = {"ok": False, "returncode": code, "log_tail": list(tail)}
+        if extra:
+            error.update(extra)
+        print(json.dumps(error))
     if code or failed:
         return 1
     if last is None and args.expr is None:
-        print(json.dumps({"ok": False, "error": "Script emitted no @@JSON@@ result",
-                          "log_tail": list(tail)[-8:]}))
+        error = {"ok": False, "error": "Script emitted no @@JSON@@ result",
+                 "log_tail": list(tail)[-8:]}
+        if extra:
+            error.update(extra)
+        print(json.dumps(error))
         return 1
     if args.require_pass and (not last or last.get("pass") is not True):
         return 3

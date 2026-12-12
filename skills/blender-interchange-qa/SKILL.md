@@ -4,7 +4,7 @@ description: Re-import a delivered GLB, FBX, USDZ or other mesh export in a clea
 license: MIT
 metadata:
   author: blender-agent-skills
-  version: "2.0.0"
+  version: "2.1.0"
 ---
 
 # Verify the delivered file

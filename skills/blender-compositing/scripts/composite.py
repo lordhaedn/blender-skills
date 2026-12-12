@@ -4,7 +4,7 @@ Usage:
   blender -b shot.blend -P composite.py -- [--apply | --remove] [--name Finish]
       [--plate //plate.png] [--fit Crop|Fit] [--exposure 0.3] [--saturation 0.9]
       [--bloom 0.08] [--threshold 2] [--save graded.blend]
-  MCP: composite.run(apply=True, name="Finish", exposure=0.25, saturation=0.95)
+  Blender Lab MCP (execute_blender_code): result = composite.run(apply=True, name="Finish", exposure=0.25, saturation=0.95)
 """
 import math
 import os

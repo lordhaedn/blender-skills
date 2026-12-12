@@ -4,7 +4,7 @@ Usage:
   blender -b shot.blend -P camera_frame.py -- --objects Body Bag --camera Main --frames 1-96:4
   blender -b shot.blend -P camera_frame.py -- --objects Chair --create Product --activate
       --safe 0.06 0.08 0.65 0.92 --azimuth 30 --elevation 12 --lens 70 --save framed.blend
-  MCP: camera_frame.run(objects=["Hero"], frames="1,12,24", create="Portrait", projection="ORTHO")
+  Blender Lab MCP (execute_blender_code): result = camera_frame.run(objects=["Hero"], frames="1,12,24", create="Portrait", projection="ORTHO")
 """
 import math
 import os

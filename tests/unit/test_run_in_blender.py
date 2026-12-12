@@ -21,6 +21,14 @@ spec = importlib.util.spec_from_file_location("run_in_blender", MODULE_PATH)
 run_in_blender = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(run_in_blender)
 
+TRACK_CAMERA = str(
+    Path(MODULE_PATH).resolve().parents[3]
+    / "skills"
+    / "blender-video-editing"
+    / "scripts"
+    / "track_camera.py"
+)
+
 
 class WslBlenderDetectionTests(unittest.TestCase):
     @unittest.skipIf(os.name == "nt", "WSL detection only applies on POSIX hosts")
@@ -79,6 +87,14 @@ class WslBlenderDetectionTests(unittest.TestCase):
             self.assertEqual(run_in_blender.to_windows_path("//out.png", exe), "//out.png")
             self.assertEqual(run_in_blender.to_windows_path(r"C:\tmp\out.png", exe), r"C:\tmp\out.png")
 
+    def test_live_matches_converts_blend_paths_for_a_windows_live_blender(self):
+        with mock.patch.object(run_in_blender, "is_wsl", return_value=True), \
+             mock.patch.object(run_in_blender, "_wslpath",
+                               side_effect=lambda style, value: ("C:/work/Scene.blend" if "Scene" in value
+                                                                else "C:/work/Other.blend")):
+            self.assertTrue(run_in_blender.live_matches("/home/me/Scene.blend", r"C:\work\Scene.blend", True))
+            self.assertFalse(run_in_blender.live_matches("/home/me/Other.blend", r"C:\work\Scene.blend", True))
+
     def test_convert_rest_paths_handles_lists_inline_values_and_missing_values(self):
         exe = "/mnt/c/Blender/blender.exe"
         rest = ["--save", "--spec=nodes.json", "--in", "assets/*.fbx", "more.glb",
@@ -95,15 +111,28 @@ class WslBlenderDetectionTests(unittest.TestCase):
 
 
 class RunnerCliTests(unittest.TestCase):
-    def invoke(self, args, data=None, code=0):
+    def invoke(self, args, data=None, code=0, probe=None, tool=None):
         result = mock.MagicMock(stdout=io.StringIO((data or "") + ("\nerror detail" if code else "")))
         result.__enter__.return_value = result
         result.wait.return_value = code
+        if probe is None:
+            probe = mock.patch.object(run_in_blender.mcp_live, "probe",
+                                      side_effect=run_in_blender.mcp_live.LiveUnavailable("no live"))
+        elif isinstance(probe, BaseException):
+            probe = mock.patch.object(run_in_blender.mcp_live, "probe", side_effect=probe)
+        else:
+            probe = mock.patch.object(run_in_blender.mcp_live, "probe", return_value=probe)
+        if isinstance(tool, BaseException):
+            run_tool = mock.patch.object(run_in_blender.mcp_live, "run_tool", side_effect=tool)
+        else:
+            run_tool = mock.patch.object(run_in_blender.mcp_live, "run_tool", return_value=tool or {"ok": True})
         with mock.patch("sys.argv", ["runner", *args]), \
              mock.patch.object(run_in_blender, "find_blender", return_value="blender"), \
              mock.patch.object(run_in_blender.subprocess, "Popen", return_value=result) as run, \
+             probe, run_tool as live_run, \
              redirect_stdout(io.StringIO()) as stdout:
             status = run_in_blender.main()
+        self.live_run = live_run
         return status, [json.loads(s) for s in stdout.getvalue().splitlines()], run
 
     def test_installed_tools_are_discoverable_without_blender(self):
@@ -129,7 +158,7 @@ class RunnerCliTests(unittest.TestCase):
                     (location / "SKILL.md").touch()
                 (location / "scripts" / (name.rpartition("-")[-1] + ".py")).touch()
             here = root / "blender-core" / "scripts" / "run_in_blender.py"
-            for hidden in ("run_in_blender.py", "_bpyx.py", "track_camera.py"):
+            for hidden in ("run_in_blender.py", "_bpyx.py", "track_camera.py", "mcp_live.py"):
                 (here.parent / hidden).touch()
             with mock.patch.object(run_in_blender, "__file__", str(here)):
                 self.assertEqual(set(run_in_blender.catalog()), {"core", "framing"})
@@ -187,7 +216,9 @@ class RunnerCliTests(unittest.TestCase):
         self.assertEqual(status, 0)
         self.assertEqual(run.call_args.args[0], ["blender", "-b", "--factory-startup", "scene.blend",
                                                 "--python-exit-code", "1", "-P", "skill.py", "--", "--objects", "Cube"])
-        self.assertEqual(rows, [{"ok": True}])
+        self.assertEqual(rows[0]["ok"], True)
+        self.assertEqual(rows[0]["backend"], "cli")
+        self.assertEqual(rows[0]["fallback"], "no live")
 
     def test_batch_rows_are_visible_before_blender_exits(self):
         def lines():
@@ -203,6 +234,140 @@ class RunnerCliTests(unittest.TestCase):
         self.assertEqual(status, 1)
         self.assertEqual(len(stdout.getvalue().splitlines()), 3)
 
+
+
+class RunnerRoutingTests(RunnerCliTests):
+    def test_auto_falls_back_to_cli_once_with_reason(self):
+        status, rows, run = self.invoke(["tool.py"], '@@JSON@@{"ok":true}\n')
+        self.assertEqual(status, 0)
+        self.assertEqual(run.call_count, 1)
+        self.assertEqual(rows[-1]["backend"], "cli")
+        self.assertEqual(rows[-1]["fallback"], "no live")
+
+    def test_live_required_exits_two_without_spawning_blender(self):
+        status, rows, run = self.invoke(["--live", "tool.py"])
+        self.assertEqual(status, 2)
+        self.assertFalse(rows[0]["ok"])
+        run.assert_not_called()
+
+    def test_cli_never_probes_the_live_socket(self):
+        status, rows, run = self.invoke(["--cli", "tool.py"], '@@JSON@@{"ok":true}\n',
+                                        probe=AssertionError("probe must not run"))
+        self.assertEqual(status, 0)
+        self.assertEqual(rows[-1]["backend"], "cli")
+        self.assertNotIn("fallback", rows[-1])
+        self.assertEqual(run.call_count, 1)
+
+    def test_blend_routes_to_mcp_only_for_the_same_live_file(self):
+        live = {"version": [5, 3, 0], "filepath": "/tmp/Scene.blend", "binary_path": "/opt/blender"}
+        status, rows, run = self.invoke(["--blend", "/tmp/Scene.blend", "tool.py"], probe=live,
+                                        tool={"ok": True, "pass": True})
+        self.assertEqual(status, 0)
+        run.assert_not_called()
+        self.assertEqual(rows[-1]["backend"], "mcp")
+        self.assertEqual(rows[-1]["live_file"], "/tmp/Scene.blend")
+        self.assertEqual(self.live_run.call_count, 1)
+
+        status, rows, run = self.invoke(["--blend", "/tmp/Other.blend", "tool.py"],
+                                        '@@JSON@@{"ok":true}\n', probe=live)
+        self.assertEqual(status, 0)
+        self.assertEqual(run.call_count, 1)
+        self.assertEqual(rows[-1]["backend"], "cli")
+        self.assertIn("not /tmp/Other.blend", rows[-1]["fallback"])
+
+    def test_unsaved_live_scene_never_matches_a_blend_argument(self):
+        live = {"version": [5, 3, 0], "filepath": "", "binary_path": "/opt/blender"}
+        status, rows, run = self.invoke(["--blend", "/tmp/Scene.blend", "tool.py"],
+                                        '@@JSON@@{"ok":true}\n', probe=live)
+        self.assertEqual(status, 0)
+        self.assertEqual(run.call_count, 1)
+        self.assertEqual(rows[-1]["backend"], "cli")
+        self.assertIn("unsaved", rows[-1]["fallback"])
+
+    def test_fixed_headless_requests_never_probe(self):
+        never = AssertionError("probe must not run")
+        for args in (["--empty", "tool.py"], ["--user-prefs", "tool.py"],
+                     ["--expr", "print(1)"], ["--tool", "batch_process", "--", "--help"],
+                     ["--tool", "check_export", "--", "--help"]):
+            status, rows, run = self.invoke(args, '@@JSON@@{"ok":true}\n', probe=never)
+            self.assertEqual(status, 0, args)
+            self.assertEqual(run.call_count, 1, args)
+            self.assertEqual(rows[-1]["backend"], "cli", args)
+
+    def test_tool_error_after_mcp_acceptance_is_not_retried_on_cli(self):
+        live = {"version": [5, 3, 0], "filepath": "", "binary_path": "/opt/blender"}
+        status, rows, run = self.invoke(["tool.py"], probe=live,
+                                        tool={"ok": False, "error": "live exploded"})
+        self.assertEqual(status, 1)
+        run.assert_not_called()
+        self.assertEqual(self.live_run.call_count, 1)
+        self.assertEqual(rows[-1]["backend"], "mcp")
+        self.assertFalse(rows[-1]["ok"])
+
+    def test_post_send_protocol_failure_is_reported_not_retried(self):
+        live = {"version": [5, 3, 0], "filepath": "", "binary_path": "/opt/blender"}
+        status, rows, run = self.invoke(["tool.py"], probe=live, tool=RuntimeError("bad response"))
+        self.assertEqual(status, 1)
+        run.assert_not_called()
+        self.assertEqual(self.live_run.call_count, 1)
+        self.assertEqual(rows[-1]["backend"], "mcp")
+        self.assertFalse(rows[-1]["ok"])
+        self.assertIn("bad response", rows[-1]["error"])
+
+    def test_pre_send_live_failure_falls_back_to_cli(self):
+        live = {"version": [5, 3, 0], "filepath": "", "binary_path": "/opt/blender"}
+        status, rows, run = self.invoke(["tool.py"], '@@JSON@@{"ok":true}\n', probe=live,
+                                        tool=run_in_blender.mcp_live.LiveUnavailable("send failed"))
+        self.assertEqual(status, 0)
+        self.assertEqual(run.call_count, 1)
+        self.assertEqual(rows[-1]["backend"], "cli")
+        self.assertEqual(rows[-1]["fallback"], "send failed")
+
+    def test_live_only_track_camera_routes_to_mcp(self):
+        live = {"version": [5, 3, 0], "filepath": "", "binary_path": "/opt/blender"}
+        status, rows, run = self.invoke([TRACK_CAMERA, "--", "--help"], probe=live, tool={"ok": True})
+        self.assertEqual(status, 0)
+        run.assert_not_called()
+        self.assertEqual(self.live_run.call_count, 1)
+        self.assertEqual(rows[-1]["backend"], "mcp")
+
+    def test_git_bash_blend_path_is_unmangled_before_live_matching(self):
+        target = os.path.abspath("C:/work/Scene.blend")
+        live = {"version": [5, 3, 0], "filepath": target, "binary_path": "/opt/blender"}
+        with mock.patch.dict(os.environ, {"MSYSTEM": "MINGW64"}):
+            status, rows, run = self.invoke(
+                ["--blend", "/c/work/Scene.blend", "tool.py"], probe=live, tool={"ok": True})
+        self.assertEqual(status, 0)
+        run.assert_not_called()
+        self.assertEqual(rows[-1]["backend"], "mcp")
+
+    def test_git_bash_live_script_path_is_unmangled(self):
+        live = {"version": [5, 3, 0], "filepath": "", "binary_path": "/opt/blender"}
+        with mock.patch.dict(os.environ, {"MSYSTEM": "MINGW64"}):
+            status, _, run = self.invoke(
+                ["/c/repos/tool.py", "--", "--help"], probe=live, tool={"ok": True})
+        self.assertEqual(status, 0)
+        run.assert_not_called()
+        self.assertIn("C:/repos/tool.py", self.live_run.call_args.args[0])
+
+    def test_live_only_tool_with_mismatched_blend_exits_two(self):
+        live = {"version": [5, 3, 0], "filepath": "/tmp/Live.blend", "binary_path": "/opt/blender"}
+        status, rows, run = self.invoke(
+            [TRACK_CAMERA, "--blend", "/tmp/Other.blend", "--", "--help"], probe=live)
+        self.assertEqual(status, 2)
+        self.assertFalse(rows[0]["ok"])
+        self.assertIn("not /tmp/Other.blend", rows[0]["error"])
+        run.assert_not_called()
+        self.assertEqual(self.live_run.call_count, 0)
+
+    def test_require_pass_and_exit_codes_are_unchanged_on_both_backends(self):
+        live = {"version": [5, 3, 0], "filepath": "", "binary_path": "/opt/blender"}
+        self.assertEqual(self.invoke(["--live", "tool.py"], probe=live,
+                                     tool={"ok": True, "pass": False})[0], 0)
+        self.assertEqual(self.invoke(["--live", "--require-pass", "tool.py"], probe=live,
+                                     tool={"ok": True, "pass": False})[0], 3)
+        self.assertEqual(self.invoke(["--require-pass", "tool.py"], '@@JSON@@{"ok":true}')[0], 3)
+        self.assertEqual(self.invoke(["tool.py"], '@@JSON@@{"ok":false}')[0], 1)
 
 
 if __name__ == "__main__":

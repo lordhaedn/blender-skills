@@ -82,7 +82,7 @@ def check_catalog(skills, errs):
             if f"`{d.name}`" not in content and f"name: {d.name}\n" not in content:
                 errs.append(f"{doc}: missing skill {d.name}")
         for script in (d / "scripts").glob("*.py"):
-            if script.name.startswith("_") or script.stem == "run_in_blender":
+            if script.name.startswith("_") or script.stem in {"run_in_blender", "mcp_live"}:
                 continue
             if f"`{script.stem}`" not in docs["skills/blender-core/SKILL.md"]:
                 errs.append(f"blender-core: missing route for {script.stem}")
@@ -157,7 +157,7 @@ def check_skill(d, errs, warns):
         except SyntaxError as e:
             errs.append(f"{py.relative_to(ROOT)}: syntax error {e}")
             continue
-        if py.name == "_bpyx.py":
+        if py.name == "_bpyx.py" or py.stem == "mcp_live":
             continue
         doc = ast.get_docstring(tree) or ""
         if "Usage" not in doc:

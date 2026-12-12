@@ -6,7 +6,7 @@ else viewport material colors; with a mix, untextured parts show their viewport 
 Usage:
   blender -b f.blend -P review_shots.py -- [--objects A B] [--out //review.png]
       [--views front right back left top three_quarter] [--mode solid|random|wire|material] [--res 512]
-  MCP: prefer the `look` tool; this script is for agents without live viewport access.
+  Blender Lab MCP (execute_blender_code): prefer the `look` tool; this script is for agents without live viewport access.
 Returns {"sheet": path, "views": [paths]} - open the PNG with your image reader.
 """
 import math

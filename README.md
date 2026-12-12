@@ -1,6 +1,6 @@
 <p align="center"><img src="assets/banner.png" width="420" alt="Blender Agent Skills"></p>
 
-<p align="center"><strong>Blender Agent Skills 2.0.0 · 32 skills · 45 headless tools</strong><br>Blender workflows for Codex, Claude Code, OpenCode, Gemini CLI, Copilot and Cursor.</p>
+<p align="center"><strong>Blender Agent Skills 2.1.0 · 32 skills · 45 headless tools</strong><br>Blender workflows for Codex, Claude Code, OpenCode, Gemini CLI, Copilot and Cursor.</p>
 
 <p align="center"><a href="https://trendshift.io/repositories/309530" target="_blank"><img src="https://trendshift.io/api/badge/trendshift/repositories/309530/daily?language=Python" alt="EL4CTEO/blender-skills on Trendshift" style="width: 250px; height: 55px;" width="250" height="55"/></a></p>
 
@@ -14,7 +14,13 @@ Give an agent a Blender scene and a measurable goal. It can inspect the scene, c
 
 **Blender 5.2 LTS and 5.3** are supported. Native Gaussian splats require 5.3. On 5.3, prefer 5.3.1 and review [what changed in the patch](skills/blender-core/references/api-changes-5x.md#blender-531), especially if a Geometry Nodes graph samples a color image.
 
-Work on a saved file in the background with Python 3.9+ and Blender. An optional Blender MCP bridge can work in a live scene, including unsaved edits. The runner needs no external Python packages.
+Work on a saved file in the background with Python 3.9+ and Blender, or in a live scene through the official **Blender Lab MCP** add-on. The runner prefers MCP, falls back to a headless CLI automatically, and needs no external Python packages.
+
+## MCP-first runner
+
+When a live Blender answers the MCP socket, the runner sends the tool there, so unsaved edits are visible. When it does not, the same command runs in a headless Blender process. Use `--live` to require the open session (exit 2 instead of falling back) and `--cli` for reproducible or CI runs. The final JSON reports `backend` as `mcp` or `cli`, plus a `fallback` reason when the live probe failed.
+
+Install the MCP extension by Blender Lab from `projects.blender.org/lab/blender_mcp`, enable it, and leave the server on `localhost:9876`. Set `BLENDER_MCP_HOST`, `BLENDER_MCP_PORT` and `BLENDER_MCP_TIMEOUT` to change the endpoint. `batch_process` and `check_export` always stay headless because they replace the open file; `track_camera` always needs the live Clip Editor.
 
 ## What's new in 2.0.0
 
@@ -31,7 +37,7 @@ Agents can discover installed commands with `--list`, query their JSON argument 
 
 ## Install
 
-Choose one method per project. Check the installed version before using the 2.0 commands. To use the exact release, [download the tagged source](https://github.com/EL4CTEO/blender-skills/releases/tag/v2.0.0).
+Choose one method per project. Check the installed version before using the current commands. To use the exact release, [download the tagged source](https://github.com/EL4CTEO/blender-skills/releases/tag/v2.1.0).
 
 **Codex**
 
@@ -72,11 +78,11 @@ Run these commands from the repository root. For a project installation, replace
 python skills/blender-core/scripts/run_in_blender.py --list
 python skills/blender-core/scripts/run_in_blender.py --which
 python skills/blender-core/scripts/run_in_blender.py --tool env_report -- --limit 5
-python skills/blender-core/scripts/run_in_blender.py --tool qa_check -- --help
-python skills/blender-core/scripts/run_in_blender.py --tool qa_check --require-pass -- --objects Cube
+python skills/blender-core/scripts/run_in_blender.py --live --tool qa_check -- --objects Chair
+python skills/blender-core/scripts/run_in_blender.py --cli --tool qa_check --require-pass -- --objects Cube
 ```
 
-The last command checks the factory cube without editing a project. Use `--empty` for a new scene without startup objects or `--blend input.blend` for a saved scene. Each invocation starts a new process. Pass `--save` to an editing tool and use the returned `saved` path for the next step.
+The last command checks the factory cube without editing a project. `--cli` keeps the run reproducible even when a live session is open; `--live` requires MCP and exits 2 when it is unavailable. Use `--empty` for a new scene without startup objects or `--blend input.blend` for a saved scene. In CLI mode each invocation starts a new process. Pass `--save` to an editing tool and use the returned `saved` path for the next step; a live `--save` writes a checkpoint copy without re-pathing the open scene.
 
 The runner accepts its flags before `--`. After the separator, `--help` prints the tool's actual JSON argument schema. Read both the process status and the result.
 

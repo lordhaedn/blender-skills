@@ -52,7 +52,7 @@ def exercise(project):
     def invoke(*args, expected=0):
         # A Windows helper may inherit Blender's working directory beyond its lifetime.
         # Keep the working directory stable and put every generated file under the disposable project.
-        line = command([sys.executable, str(runner), *args], ROOT, expected=expected)
+        line = command([sys.executable, str(runner), "--cli", *args], ROOT, expected=expected)
         return json.loads(line)
 
     tools = invoke("--list")["tools"]

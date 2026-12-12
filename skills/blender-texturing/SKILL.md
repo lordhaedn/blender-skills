@@ -4,7 +4,7 @@ description: Add wear, grime, dust, rust or roughness variation to Blender mater
 license: MIT
 metadata:
   author: blender-agent-skills
-  version: "2.0.0"
+  version: "2.1.0"
 ---
 
 # Surface detail and decals

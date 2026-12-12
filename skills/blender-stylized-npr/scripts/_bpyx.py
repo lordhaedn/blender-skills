@@ -4,7 +4,7 @@ Source of truth: shared/_bpyx.py. Copies in skills/*/scripts/ are synced by
 tools/sync_shared.py - never edit a copy.
 
 Every skill script follows one contract:
-  run(**kwargs) -> dict          # call from MCP / Python (import the module)
+  run(**kwargs) -> dict          # called by the runner via Blender Lab MCP, or importable directly
   blender -b f.blend -P x.py -- --arg v   # CLI: prints one line "@@JSON@@{...}"
 """
 import argparse
@@ -92,6 +92,19 @@ def parser(doc):
     return SkillParser(description=description, allow_abbrev=False)
 
 
+def save_blend(save, result, copy=False):
+    """Save a .blend and record the resolved path on the result."""
+    if not save.lower().endswith(".blend"):
+        raise ValueError("--save needs a .blend filename")
+    path = os.path.abspath(bpy.path.abspath(save))
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    status = bpy.ops.wm.save_as_mainfile(filepath=path, copy=copy)
+    if status != {"FINISHED"} or not os.path.isfile(path) or not os.path.getsize(path):
+        raise RuntimeError(f"could not save {path}: {sorted(status)}")
+    result["saved"] = path
+    return path
+
+
 def cli(run, p):
     """A completed check can return ok=true and pass=false. Only execution errors exit 1."""
     p.prog = os.path.basename(getattr(sys.modules["__main__"], "__file__", p.prog))
@@ -107,12 +120,7 @@ def cli(run, p):
             raise ValueError("--save needs a .blend filename")
         result = run(**kwargs)
         if save and result.get("ok", True):
-            path = os.path.abspath(bpy.path.abspath(save))
-            os.makedirs(os.path.dirname(path), exist_ok=True)
-            status = bpy.ops.wm.save_as_mainfile(filepath=path)
-            if status != {"FINISHED"} or not os.path.isfile(path) or not os.path.getsize(path):
-                raise RuntimeError(f"could not save {path}: {sorted(status)}")
-            result["saved"] = path
+            save_blend(save, result, copy=False)
         emit(result)
         if result.get("ok") is False and bpy.app.background:
             sys.exit(1)
@@ -127,7 +135,8 @@ def add_common(p, save=True):
     p.add_argument("--objects", nargs="+", default=None,
                    help="exact object names (omit for the tool's default scope)")
     if save:
-        p.add_argument("--save", default=None, help="CLI only: save .blend after a successful run")
+        p.add_argument("--save", default=None,
+                       help="save .blend after a successful run; CLI adopts the path, live writes a checkpoint copy")
     return p
 
 

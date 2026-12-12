@@ -4,7 +4,7 @@ description: Export Blender assets to Unity, Unreal Engine, Roblox, Godot or the
 license: MIT
 metadata:
   author: blender-agent-skills
-  version: "2.0.0"
+  version: "2.1.0"
 ---
 
 # Export pipelines
