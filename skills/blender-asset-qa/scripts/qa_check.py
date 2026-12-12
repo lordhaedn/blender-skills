@@ -124,12 +124,24 @@ def _islands(bm):
     return [remap[r] for r in roots]
 
 
-def _point_in_tri_np(p, a, b, c, n):
-    """Inclusive edge point-in-triangle test on NumPy vectors (same -1e-9 epsilon)."""
-    for u, v in ((a, b), (b, c), (c, a)):
-        if float(np.dot(np.cross(v - u, p - u), n)) < -1e-9:
-            return False
-    return True
+def _point_in_tri_scalars(a, b, c, p, n):
+    """Inclusive edge point-in-triangle test on Python floats (same -1e-9 epsilon)."""
+    ax, ay, az = a
+    bx, by, bz = b
+    cx, cy, cz = c
+    px, py, pz = p
+    nx, ny, nz = n
+    ux, uy, uz = bx - ax, by - ay, bz - az
+    vx, vy, vz = px - ax, py - ay, pz - az
+    if (uy * vz - uz * vy) * nx + (uz * vx - ux * vz) * ny + (ux * vy - uy * vx) * nz < -1e-9:
+        return False
+    ux, uy, uz = cx - bx, cy - by, cz - bz
+    vx, vy, vz = px - bx, py - by, pz - bz
+    if (uy * vz - uz * vy) * nx + (uz * vx - ux * vz) * ny + (ux * vy - uy * vx) * nz < -1e-9:
+        return False
+    ux, uy, uz = ax - cx, ay - cy, az - cz
+    vx, vy, vz = px - cx, py - cy, pz - cz
+    return (uy * vz - uz * vy) * nx + (uz * vx - ux * vz) * ny + (ux * vy - uy * vx) * nz >= -1e-9
 
 
 def _uv_raster(uv, starts, totals, area2, sample, n=128):
@@ -409,48 +421,51 @@ def run(objects=None, profile="game", eps=0.001, tol=0.002, no_modifiers=False, 
             island_info[int(island_ids[group[0]])]["tris"] = group.astype(np.int32)
 
     # ---- z-fighting: parallel faces within eps whose areas overlap --------------------
-    # Keep the exact four-sample search; cache sample points a chunk at a time so the
-    # transient stays bounded on meshes near max_tris instead of scaling with the whole mesh.
+    # Keep the exact four-sample search. Flat memoryviews give Python scalars without
+    # retaining per-triangle lists or a sample-point cache; NumPy only precomputes the
+    # normal lengths and evaluates the same float32 dot product as before.
     zf_pairs, contact_pairs = set(), set()
     norm_sq = np.einsum("ij,ij->i", normals, normals)
     find_range = bvh.find_nearest_range
-    chunk = 65536
-    for start in range(0, len(tris), chunk):
-        tri_pts = verts[tris[start:start + chunk]]             # (K, 3, 3) triangle corners
-        samples = np.empty((len(tri_pts), 4, 3), np.float64)
-        samples[:, 0] = tri_pts.mean(axis=1)                   # centroid
-        for k in range(3):
-            samples[:, k + 1] = samples[:, 0] + (tri_pts[:, k] - samples[:, 0]) * .6
-        for local in range(len(tri_pts)):
-            ti = start + local
-            if norm_sq[ti] < 0.25:           # same skip as the old n.length < 0.5
-                continue
-            t = tris[ti]
-            n = normals[ti]
-            seen = set()
-            for p in samples[local]:
-                for _, _, tj, _ in find_range(p, eps):
-                    if tj is None or tj == ti or tj in seen:
-                        continue
-                    seen.add(tj)
-                    t2 = tris[tj]
-                    if (t[0] == t2[0] or t[0] == t2[1] or t[0] == t2[2]
-                            or t[1] == t2[0] or t[1] == t2[1] or t[1] == t2[2]
-                            or t[2] == t2[0] or t[2] == t2[1] or t[2] == t2[2]):
-                        continue
-                    pair = (ti, tj) if ti < tj else (tj, ti)
-                    if pair in zf_pairs or pair in contact_pairs:
-                        continue
-                    n2 = normals[tj]
-                    d = float(np.dot(n, n2))
-                    if abs(d) < 0.999:
-                        continue
-                    a2, b2, c2 = verts[t2]
-                    q = p - n2 * np.dot(n2, p - a2)
-                    if _point_in_tri_np(q, a2, b2, c2, n2):
-                        (zf_pairs if d > 0 else contact_pairs).add(pair)
-        del tri_pts, samples
-    del norm_sq
+    vf = memoryview(verts.ravel())
+    tf = memoryview(tris.ravel())
+    nf = memoryview(normals.ravel())
+    for ti in range(len(tris)):
+        if norm_sq[ti] < 0.25:               # same skip as the old n.length < 0.5
+            continue
+        i0, i1, i2 = tf[3 * ti], tf[3 * ti + 1], tf[3 * ti + 2]
+        ax, ay, az = vf[3 * i0], vf[3 * i0 + 1], vf[3 * i0 + 2]
+        bx_, by_, bz_ = vf[3 * i1], vf[3 * i1 + 1], vf[3 * i1 + 2]
+        cx, cy, cz = vf[3 * i2], vf[3 * i2 + 1], vf[3 * i2 + 2]
+        gx, gy, gz = (ax + bx_ + cx) / 3, (ay + by_ + cy) / 3, (az + bz_ + cz) / 3
+        seen = set()
+        for p in ((gx, gy, gz),
+                  (gx + (ax - gx) * .6, gy + (ay - gy) * .6, gz + (az - gz) * .6),
+                  (gx + (bx_ - gx) * .6, gy + (by_ - gy) * .6, gz + (bz_ - gz) * .6),
+                  (gx + (cx - gx) * .6, gy + (cy - gy) * .6, gz + (cz - gz) * .6)):
+            for _, _, tj, _ in find_range(p, eps):
+                if tj is None or tj == ti or tj in seen:
+                    continue
+                seen.add(tj)
+                j0, j1, j2 = tf[3 * tj], tf[3 * tj + 1], tf[3 * tj + 2]
+                if (i0 == j0 or i0 == j1 or i0 == j2 or i1 == j0 or i1 == j1 or i1 == j2
+                        or i2 == j0 or i2 == j1 or i2 == j2):
+                    continue
+                pair = (ti, tj) if ti < tj else (tj, ti)
+                if pair in zf_pairs or pair in contact_pairs:
+                    continue
+                d = float(np.dot(normals[ti], normals[tj]))
+                if abs(d) < 0.999:
+                    continue
+                n2x, n2y, n2z = nf[3 * tj], nf[3 * tj + 1], nf[3 * tj + 2]
+                a2 = (vf[3 * j0], vf[3 * j0 + 1], vf[3 * j0 + 2])
+                b2 = (vf[3 * j1], vf[3 * j1 + 1], vf[3 * j1 + 2])
+                c2 = (vf[3 * j2], vf[3 * j2 + 1], vf[3 * j2 + 2])
+                dp = (p[0] - a2[0]) * n2x + (p[1] - a2[1]) * n2y + (p[2] - a2[2]) * n2z
+                q = (p[0] - n2x * dp, p[1] - n2y * dp, p[2] - n2z * dp)
+                if _point_in_tri_scalars(a2, b2, c2, q, (n2x, n2y, n2z)):
+                    (zf_pairs if d > 0 else contact_pairs).add(pair)
+    del vf, tf, nf, norm_sq
 
     def _describe(pairs):
         out = Counter()
