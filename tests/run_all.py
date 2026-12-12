@@ -44,8 +44,12 @@ class Skip(Exception):
 
 
 def requires_gpu():
-    """Skip when BAS_SKIP_GPU=1 (CI runners without GPU/EGL: EEVEE, Workbench renders)."""
-    if os.environ.get("BAS_SKIP_GPU") == "1":
+    """Skip only for an explicit headless no-GPU run: BAS_SKIP_GPU=1 in a -b process.
+
+    A live Blender window (for example through tools/run_tests.py --live) has a GPU
+    context, so these tests run there even when the variable is set in that process.
+    """
+    if os.environ.get("BAS_SKIP_GPU") == "1" and bpy.app.background:
         raise Skip("needs GPU context")
 
 

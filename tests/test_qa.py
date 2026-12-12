@@ -4,6 +4,7 @@ import bmesh
 import bpy
 import fixtures as fx
 import numpy as np
+from mathutils import Matrix
 from run_all import TMP, requires_gpu, skill_module
 
 
@@ -225,6 +226,131 @@ def test_mirrored_object_is_not_inside_out_and_empty_mesh_is_flagged():
     fx.mesh_object("Hollow", lambda bm: None)
     r = _qa().run(objects=["Hollow"], uv=False)
     assert r["errors"] == ["Hollow: mesh has no faces"], r
+
+
+def test_qa_empty_mesh_with_arrays():
+    fx.mesh_object("Hollow", lambda bm: None)
+    r = _qa().run(objects=["Hollow"], uv=False)
+    assert r["ok"] and r["errors"] == ["Hollow: mesh has no faces"], r
+    # meshes that only own loose vertices have no triangles: empty arrays and an empty BVH
+    fx.mesh_object("LoneA", lambda bm: bm.verts.new((0, 0, 0)))
+    fx.mesh_object("LoneB", lambda bm: bm.verts.new((5, 0, 0)))
+    r = _qa().run(objects=["LoneA", "LoneB"], uv=False)
+    assert r["ok"] and not r["zfighting"] and r["floating"], r
+
+
+def test_qa_classification_signature():
+    box = fx.unwrap(fx.cube("SM_Box", location=(0, 0, 1)))
+    box.data.materials.append(bpy.data.materials.new("M_Box"))
+    fx.zfight_pair()
+    for name, loc in (("ZF_A", (20, 0, 0)), ("ZF_B", (20.5, 0, 0)), ("ZF_Self", (25, 0, 0))):
+        bpy.data.objects[name].location = loc
+    body, floater = fx.detached_part()
+    body.location, floater.location = (0, 20, 0), (3, 20, 3)
+    fx.uv_sphere("Head", radius=1, location=(0, 0, 31))
+    fx.uv_sphere("Eye", radius=0.2, location=(0, -0.6, 31.2))
+    stack = fx.plane("Stack", location=(30, 0, 0))
+    bpy.context.view_layer.update()
+    bm = bmesh.new()
+    bm.from_mesh(stack.data)
+    bmesh.ops.subdivide_edges(bm, edges=bm.edges[:], cuts=7, use_grid_fill=True)
+    bm.to_mesh(stack.data)
+    bm.free()
+    lay = stack.data.uv_layers.new(name="UVMap")
+    for p in stack.data.polygons:
+        for i, li in enumerate(p.loop_indices):
+            lay.data[li].uv = ((0, 0), (1, 0), (1, 1), (0, 1))[i]
+    names = ["SM_Box", "ZF_A", "ZF_B", "ZF_Self", "Body", "Floater", "Head", "Eye", "Stack"]
+    r = _qa().run(objects=names)
+    assert r["objects"]["SM_Box"]["tris"] == 12 and r["objects"]["SM_Box"]["islands"] == 1
+    assert any("ZF_A<->ZF_B" in z["where"] for z in r["zfighting"]), r["zfighting"]
+    assert {"Body", "Floater"} <= {f["object"] for f in r["floating"]}, r["floating"]
+    assert "Eye" in {e["object"] for e in r["enclosed"]}, r["enclosed"]
+    assert r["objects"]["Stack"]["uv_overlap_pct"] == 100.0
+    assert r["objects"]["Stack"]["uv_coverage_pct"] == 100.0
+
+
+def _reference_uv_pct(me, n=128):
+    """Plain per-cell raster of the fan triangles; the same inclusive edge rule and 128 grid."""
+    lay = me.uv_layers.active
+    uv = [tuple(lay.data[i].uv) for i in range(len(me.loops))]
+    owner = [[-1] * n for _ in range(n)]
+    over = [[False] * n for _ in range(n)]
+    for p in me.polygons:
+        pts = [uv[i] for i in p.loop_indices]
+        for xi in range(n):
+            cx = (xi + .5) / n
+            for yi in range(n):
+                cy = (yi + .5) / n
+                inside = False
+                for i in range(1, len(pts) - 1):
+                    t = (pts[0], pts[i], pts[i + 1])
+                    d = [(t[(k + 1) % 3][0] - t[k][0]) * (cy - t[k][1])
+                         - (t[(k + 1) % 3][1] - t[k][1]) * (cx - t[k][0]) for k in range(3)]
+                    if ((d[0] >= 0 and d[1] >= 0 and d[2] >= 0)
+                            or (d[0] <= 0 and d[1] <= 0 and d[2] <= 0)):
+                        inside = True
+                        break
+                if not inside:
+                    continue
+                if owner[xi][yi] >= 0 and owner[xi][yi] != p.index:
+                    over[xi][yi] = True
+                else:
+                    owner[xi][yi] = p.index
+    used = sum(1 for row in owner for v in row if v >= 0)
+    ov = sum(1 for row in over for v in row if v)
+    return round(100 * ov / max(used, 1), 2), round(100 * used / n / n, 1)
+
+
+def _uv_quads(name, tiles):
+    def build(bm):
+        for k in range(len(tiles)):
+            bmesh.ops.create_grid(bm, x_segments=1, y_segments=1, size=1.0,
+                                  matrix=Matrix.Translation((2.5 * k, 0, 0)))
+    ob = fx.mesh_object(name, build)
+    lay = ob.data.uv_layers.new(name="UVMap")
+    for p in ob.data.polygons:
+        for i, li in enumerate(p.loop_indices):
+            lay.data[li].uv = tiles[p.index][i]
+    return ob
+
+
+def test_uv_raster_counters_match_masks():
+    import _bpyx as bx
+    qa = _qa()
+    full = ((0, 0), (1, 0), (1, 1), (0, 1))
+    cases = {
+        "Partial": (full, ((0, 0), (.5, 0), (.5, .5), (0, .5))),  # no early exit; 25% overlap
+        "Stacked": (full, full),                                  # early exit after two faces; 100/100
+    }
+    for name, tiles in cases.items():
+        ob = _uv_quads(name, tiles)
+        me, lay = ob.data, ob.data.uv_layers.active
+        raw = np.empty(len(me.loops) * 2, np.float64)
+        lay.data.foreach_get("uv", raw)
+        uv = raw.reshape(-1, 2)
+        starts, totals = bx.uv_loop_ranges(me)
+        area2 = bx.uv_area2(me, lay, uv)
+        owner, over, assigned, overlap = qa._uv_raster(uv, starts, totals, area2, 10000)
+        assert assigned == int((owner >= 0).sum()), name
+        assert overlap == int(over.sum()), name
+        assert round(100 * overlap / max(assigned, 1), 2) == (100.0 if name == "Stacked" else 25.0), name
+
+
+def test_uv_stats_matches_reference():
+    def build(bm):
+        bmesh.ops.create_grid(bm, x_segments=1, y_segments=1, size=1.0)   # full 0-1 tile
+        bmesh.ops.create_grid(bm, x_segments=1, y_segments=1, size=0.5,
+                              matrix=Matrix.Translation((3, 0, 0)))       # lower-left quarter
+    ob = fx.mesh_object("TwoQuads", build)
+    lay = ob.data.uv_layers.new(name="UVMap")
+    tiles = (((0, 0), (1, 0), (1, 1), (0, 1)), ((0, 0), (.5, 0), (.5, .5), (0, .5)))
+    for p in ob.data.polygons:
+        for i, li in enumerate(p.loop_indices):
+            lay.data[li].uv = tiles[p.index][i]
+    m = _qa()._uv_stats(ob)
+    overlap, coverage = _reference_uv_pct(ob.data)
+    assert (m["uv_overlap_pct"], m["uv_coverage_pct"]) == (overlap, coverage) == (25.0, 100.0), m
 
 
 def test_review_shots_material_mode_shows_image_textures():

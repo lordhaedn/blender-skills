@@ -9,7 +9,7 @@ import wave
 import bmesh
 import bpy
 import numpy as np
-from run_all import TMP, requires_gpu, skill_module
+from run_all import TMP, Skip, requires_gpu, skill_module
 
 HERE = pathlib.Path(__file__).resolve().parent
 
@@ -135,10 +135,15 @@ def test_track_camera_solves_in_ui_session():
     r = json.loads(res.read_text())
     assert r["ok"] and r["solved"] and r["solve_error_px"] < 0.5 and r["bundles"] >= 20, r
     assert abs(r["focal_mm"] - 35) < 0.01 and r["constraints"] == ["CAMERA_SOLVER"] and r["area_restored"], r
+    assert os.path.exists(out / "f_0040.png")
+
+
+def test_track_camera_refuses_background_mode():
+    if not bpy.app.background:
+        raise Skip("background-mode guard only applies to -b")
     tc = skill_module("blender-video-editing", "track_camera")
     try:
-        tc.run(clip=str(out / "f_0001.png"))
-        raise AssertionError("background mode must refuse")
+        tc.run(clip=str(TMP / "missing.png"))
+        raise AssertionError("background mode must refuse motion tracking")
     except RuntimeError as e:
-        assert "live session" in str(e)
-    assert os.path.exists(out / "f_0040.png")
+        assert "live session" in str(e), e

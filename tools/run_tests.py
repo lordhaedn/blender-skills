@@ -2,7 +2,7 @@
 """Run the headless Blender test suite.
 
 Usage: python tools/run_tests.py [name-filter]     (BLENDER_EXE overrides discovery)
-       python tools/run_tests.py --live [name-filter]  (opt-in, needs a live Blender Lab MCP)
+       python tools/run_tests.py --live [name-filter]  (live bridge + GPU tests; needs a live Blender Lab MCP)
 """
 import pathlib
 import subprocess
@@ -30,7 +30,7 @@ def main():
     if "--live" in argv:
         argv = [arg for arg in argv if arg != "--live"]
         cmd = [sys.executable, "-m", "unittest", "discover", "-s", str(ROOT / "tests"),
-               "-p", "test_live_bridge.py", "-v"]
+               "-p", "test_*live*.py", "-v"]
         if argv:
             cmd += ["-k", argv[0]]
         try:
