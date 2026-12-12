@@ -1,0 +1,41 @@
+[tool.ruff]
+target-version = "py39"
+line-length = 120
+extend-exclude = [
+  "skills/*/scripts/_bpyx.py",
+  ".ruff_cache",
+  ".ty_cache",
+]
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I"]
+
+[tool.ty]
+baseline = ".github/ty-baseline.json"
+
+[tool.ty.environment]
+python-version = "3.9"
+python-platform = "all"
+extra-paths = ["skills/blender-core/scripts"]
+
+[tool.ty.analysis]
+# Blender APIs are not shipped as typed packages. Treat them as Any so the host
+# code and Python-level mistakes can still be checked.
+replace-imports-with-any = [
+  "addon_utils", "addon_utils.**",
+  "bmesh", "bmesh.**",
+  "bpy", "bpy.**",
+  "bpy_extras", "bpy_extras.**",
+  "mathutils", "mathutils.**",
+  "numpy", "numpy.**",
+]
+
+[tool.ty.src]
+exclude = ["skills/*/scripts/_bpyx.py"]
+
+[[tool.ty.overrides]]
+include = ["skills/blender-addon-development/assets/**"]
+
+[tool.ty.overrides.rules]
+invalid-type-form = "ignore"
+import-not-found = "ignore"

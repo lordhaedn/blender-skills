@@ -16,6 +16,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
+      - uses: astral-sh/setup-uv@v6
+      - run: uvx ruff@0.17.7 check .
+      - run: uvx ty@1.4.0 check tools tests/unit skills/blender-core/scripts/run_in_blender.py skills/blender-core/scripts/mcp_live.py
+      - run: uvx ty@1.4.0 check .
       - run: python tools/sync_shared.py --check
       - run: python tools/validate_skills.py --strict
       - run: python -m unittest discover -s tests/unit
@@ -63,11 +67,23 @@ jobs:
       BAS_SKIP_GPU: "1"   # CPU render and compositor tests still run.
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Resolve Blender checksum
+        id: blender_sha
+        shell: bash
+        run: |
+          set -euo pipefail
+          file="blender-${BLENDER_VERSION}-linux-x64.tar.xz"
+          line=$(grep -F "  $file" .github/blender-sha256.txt)
+          test -n "$line"
+          echo "sha=$(printf '%s\n' "$line" | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@v4
         id: cache
         with:
           path: ~/blender
-          key: blender-linux-${{ env.BLENDER_VERSION }}-${{ hashFiles('.github/blender-sha256.txt') }}
+          key: blender-linux-${{ env.BLENDER_VERSION }}-${{ steps.blender_sha.outputs.sha }}
       - name: Download Blender
         if: steps.cache.outputs.cache-hit != 'true'
         run: |
@@ -94,6 +110,6 @@ jobs:
       - name: System libs
         run: sudo apt-get update && sudo apt-get install -y libxi6 libxkbcommon0 libxxf86vm1 libxfixes3 libxrender1 libgl1 libegl1 libsm6
       - name: Run tests
-        run: BLENDER_EXE=~/blender/blender python3 tools/run_tests.py
+        run: BLENDER_EXE=~/blender/blender python tools/run_tests.py
       - name: Smoke test the installed skills
-        run: BLENDER_EXE=~/blender/blender python3 tools/smoke_agent.py
+        run: BLENDER_EXE=~/blender/blender python tools/smoke_agent.py

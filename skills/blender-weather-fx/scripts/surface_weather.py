@@ -17,6 +17,7 @@ import os
 import sys
 
 import bpy
+import numpy as np
 from mathutils import Vector, noise
 
 sys.path.insert(0, os.path.dirname(__file__))
@@ -210,7 +211,8 @@ def _apply_mat(mat, ng, vals):
             elif k == "Normal":  # unlinked = shading normal; an unlinked group vector would be (0,0,0)
                 geo = bx.layer_node(nt, TAG + "geo_" + bsdf.name, "ShaderNodeNewGeometry", KEY)
                 geo.name = TAG + "geo_" + bsdf.name
-                geo.location = gn.location.x - 200, gn.location.y - 300
+                loc = gn.location
+                geo.location = loc[0] - 200, loc[1] - 300
                 nt.links.new(geo.outputs["Normal"], gn.inputs["Normal"])
             else:
                 gn.inputs[k].default_value = src["value"]
@@ -281,17 +283,34 @@ def _vertex_mask(ob, puddles, snow, scale):
     """Color attribute ENV_Weather (R puddle, G snow, B wall/streak) for engine shaders."""
     me = ob.data
     attr = me.color_attributes.get("ENV_Weather") or me.color_attributes.new("ENV_Weather", "FLOAT_COLOR", "POINT")
-    mw, nm = ob.matrix_world, ob.matrix_world.to_3x3().inverted().transposed()
-    cols = []
-    for v in me.vertices:
-        p, n = mw @ v.co, (nm @ v.normal).normalized()
-        nz = noise.noise(Vector((p.x / scale, p.y / scale, 0.0))) * 0.5 + 0.5
+    n = len(me.vertices)
+    co = np.empty(n * 3, np.float32)
+    me.vertices.foreach_get("co", co)
+    co = co.reshape(-1, 3)
+    no = np.empty(n * 3, np.float32)
+    me.vertex_normals.foreach_get("vector", no)
+    no = no.reshape(-1, 3)
+    mw = np.asarray(ob.matrix_world, dtype=np.float32)
+    nm = np.linalg.inv(mw[:3, :3]).T
+    co = co @ mw[:3, :3].T + mw[:3, 3]
+    no = no @ nm.T
+    no = no / np.maximum(np.linalg.norm(no, axis=1, keepdims=True), 1e-12)
+    xs, ys, noise_fn = co[:, 0] / scale, co[:, 1] / scale, noise.noise
+    nz = np.fromiter((noise_fn(Vector((x, y, 0.0))) * 0.5 + 0.5
+                      for x, y in zip(xs, ys)), count=n, dtype=np.float64)
+    cols = np.empty((n, 4), np.float32)
+    if puddles:
         thr = 0.62 - 0.24 * puddles
-        pud = (min(max((nz - thr) / 0.04, 0), 1) * min(max((n.z - 0.9) / 0.07, 0), 1)) if puddles else 0.0
-        sthr = 1 - 0.8 * snow
-        sn = min(max((n.z - sthr) / 0.15, 0), 1) if snow else 0.0
-        cols.extend((pud, sn, 1 - n.z * n.z, 1.0))
-    attr.data.foreach_set("color", cols)
+        cols[:, 0] = np.clip((nz - thr) / 0.04, 0, 1) * np.clip((no[:, 2] - 0.9) / 0.07, 0, 1)
+    else:
+        cols[:, 0] = 0.0
+    if snow:
+        cols[:, 1] = np.clip((no[:, 2] - (1 - 0.8 * snow)) / 0.15, 0, 1)
+    else:
+        cols[:, 1] = 0.0
+    cols[:, 2] = 1.0 - no[:, 2] ** 2
+    cols[:, 3] = 1.0
+    attr.data.foreach_set("color", cols.ravel())
     if not me.get("_bas_" + GROUP):
         me["_bas_color_before_weather"] = me.color_attributes.active_color_name or ""
     me["_bas_" + GROUP] = True

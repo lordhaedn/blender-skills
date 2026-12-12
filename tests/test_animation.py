@@ -104,6 +104,7 @@ def _rig(name, names, obj_matrix, legs=1.0, roll=0.0):
 
 def test_retarget_mixamo_to_rigify_names():
     import math as m
+
     from mathutils import Euler, Matrix
     src = _rig("Mocap", {k: "mixamorig:" + v for k, v in MIXAMO.items()},
                Matrix.Rotation(m.pi / 2, 4, "X") @ Matrix.Scale(0.01, 4), roll=0.7)  # Mixamo FBX: Y-up bones, cm

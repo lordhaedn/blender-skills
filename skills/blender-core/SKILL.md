@@ -15,7 +15,7 @@ Supports Blender 5.2 LTS and 5.3. Prefer 5.3.1 for work in the 5.3 series. [Patc
 
 The runner selects a backend in one place: it prefers the **Blender Lab MCP add-on** when a live Blender answers its socket, then falls back to a **headless Blender CLI**. Auto mode is the default; `--live` requires the live session and `--cli` never probes it. Either way, confirm scene, frame, mode and exact object names before edits, and never reset a user's live scene to obtain a clean context.
 
-To enable the live path, install the official **MCP** extension by Blender Lab (`projects.blender.org/lab/blender_mcp`), enable it, and leave server autostart on `localhost:9876` (or run `bpy.ops.blmcp.server_start`). Override the endpoint with `BLENDER_MCP_HOST`, `BLENDER_MCP_PORT` and `BLENDER_MCP_TIMEOUT`. The CLI fallback still locates Blender via `BLENDER_EXE`, `PATH` or the standard install dirs; host Python 3.9+ starts Blender's bundled Python.
+To enable the live path, install the official **MCP** extension by Blender Lab (`projects.blender.org/lab/blender_mcp`), enable it, and leave server autostart on `localhost:9876` (or run `bpy.ops.blmcp.server_start`). Override the endpoint with `BLENDER_MCP_HOST`, `BLENDER_MCP_PORT` and `BLENDER_MCP_TIMEOUT`. The CLI path uses `BLENDER_TIMEOUT` (seconds, default 300; `0` disables it). The CLI fallback still locates Blender via `BLENDER_EXE`, `PATH` or the standard install dirs; host Python 3.9+ starts Blender's bundled Python.
 
 ```bash
 python skills/blender-core/scripts/run_in_blender.py --list

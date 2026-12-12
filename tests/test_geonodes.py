@@ -134,6 +134,7 @@ def test_material_and_collection_inputs_resolve_by_type():
 def test_reference_recipes_build_and_evaluate():
     import json
     import re
+
     from run_all import ROOT
     g = skill_module("blender-geometry-nodes", "gn_builder")
     text = (ROOT / "skills/blender-geometry-nodes/references/recipes.md").read_text("utf-8")

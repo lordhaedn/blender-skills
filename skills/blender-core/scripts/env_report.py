@@ -4,9 +4,9 @@ Usage:
   blender -b [file.blend] -P env_report.py -- [--limit 20] [--match Hero*]
   Blender Lab MCP (execute_blender_code): import env_report; result = env_report.run()
 """
-from fnmatch import fnmatchcase
 import os
 import sys
+from fnmatch import fnmatchcase
 
 import addon_utils
 import bpy

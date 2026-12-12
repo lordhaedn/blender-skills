@@ -4,14 +4,14 @@
 Pass the objects of ONE asset (they are checked together: islands far from all others = floating).
 Usage:
   blender -b f.blend -P qa_check.py -- [--objects A B] [--profile game|render|print|roblox]
-      [--eps 0.001] [--tol 0.002] [--no-modifiers] [--max-tris 300000]
+      [--eps 0.001] [--tol 0.002] [--no-modifiers] [--max-tris 300000] [--uv-sample 10000]
   Blender Lab MCP (execute_blender_code): import qa_check; result = qa_check.run(objects=["Chair"], profile="game")
 Returns {"pass": bool, "errors": [...], "warnings": [...], "objects": {name: metrics}}.
 """
 import math
 import os
 import sys
-from collections import Counter, defaultdict
+from collections import Counter
 
 import bmesh
 import bpy
@@ -92,7 +92,7 @@ def _material_issues(ob):
 
 
 def _mesh_world(ob, use_mods):
-    """bmesh of the (evaluated) object in world space, triangulated copy kept separately."""
+    """bmesh of the (evaluated) object in world space, triangulated in place by the caller."""
     bm = bmesh.new()
     if use_mods:
         dg = bpy.context.evaluated_depsgraph_get()
@@ -124,65 +124,100 @@ def _islands(bm):
     return [remap[r] for r in roots]
 
 
-def _point_in_tri(p, a, b, c, n):
-    for u, v in ((a, b), (b, c), (c, a)):
-        if (v - u).cross(p - u).dot(n) < -1e-9:
-            return False
-    return True
+def _point_in_tri_scalars(a, b, c, p, n):
+    """Inclusive edge point-in-triangle test on Python floats (same -1e-9 epsilon)."""
+    ax, ay, az = a
+    bx, by, bz = b
+    cx, cy, cz = c
+    px, py, pz = p
+    nx, ny, nz = n
+    ux, uy, uz = bx - ax, by - ay, bz - az
+    vx, vy, vz = px - ax, py - ay, pz - az
+    if (uy * vz - uz * vy) * nx + (uz * vx - ux * vz) * ny + (ux * vy - uy * vx) * nz < -1e-9:
+        return False
+    ux, uy, uz = cx - bx, cy - by, cz - bz
+    vx, vy, vz = px - bx, py - by, pz - bz
+    if (uy * vz - uz * vy) * nx + (uz * vx - ux * vz) * ny + (ux * vy - uy * vx) * nz < -1e-9:
+        return False
+    ux, uy, uz = ax - cx, ay - cy, az - cz
+    vx, vy, vz = px - cx, py - cy, pz - cz
+    return (uy * vz - uz * vy) * nx + (uz * vx - ux * vz) * ny + (ux * vy - uy * vx) * nz >= -1e-9
 
 
-def _uv_stats(ob, bm_local):
-    me = ob.data
-    if not me.uv_layers:
-        return {"uv_maps": 0}
-    uv = bm_local.loops.layers.uv.active
-    oob = total = zero = 0
-    n = 128
+def _uv_raster(uv, starts, totals, area2, sample, n=128):
+    """Sampled 128x128 owner/overlap raster; returns owner, over and the maintained counts."""
     # coarse raster: a cell is used when its centre lies in a face, overlapped when in 2+ faces.
     # Fixed-size arrays: memory does not grow with faces stacked on the same cells.
     owner = np.full((n, n), -1, dtype=np.int64)
     over = np.zeros((n, n), dtype=bool)
-    step = max(1, len(bm_local.faces) // 30000)  # sample huge meshes
-    for f in list(bm_local.faces)[::step]:
-        pts = [loop[uv].uv.copy() for loop in f.loops]
-        for p in pts:
-            total += 1
-            if p.x < -1e-4 or p.y < -1e-4 or p.x > 1.0001 or p.y > 1.0001:
-                oob += 1
-        a2 = sum(pts[i].x * pts[(i + 1) % len(pts)].y - pts[(i + 1) % len(pts)].x * pts[i].y
-                 for i in range(len(pts)))
-        if abs(a2) < 1e-12:
-            zero += 1
+    centers = (np.arange(n) + .5) / n
+    total_cells = n * n
+    assigned = overlap = 0
+    step = 1 if sample <= 0 else max(1, len(area2) // max(1, sample))  # sample huge meshes
+    for pi in range(0, len(area2), step):
+        if abs(area2[pi]) < 1e-12:
             continue
-        xs, ys = [p.x for p in pts], [p.y for p in pts]
-        x0, x1 = max(0, int(min(xs) * n)), min(n, int(max(xs) * n) + 1)
-        y0, y1 = max(0, int(min(ys) * n)), min(n, int(max(ys) * n) + 1)
+        lo = int(starts[pi])
+        pts = uv[lo:lo + int(totals[pi])]          # (k, 2), same data as the OOB/area pass
+        xs, ys = pts[:, 0], pts[:, 1]
+        x0, x1 = max(0, int(xs.min() * n)), min(n, int(xs.max() * n) + 1)
+        y0, y1 = max(0, int(ys.min() * n)), min(n, int(ys.max() * n) + 1)
         if x0 >= x1 or y0 >= y1:
             continue
-        cx, cy = np.meshgrid((np.arange(x0, x1) + .5) / n, (np.arange(y0, y1) + .5) / n, indexing="ij")
-        inside = np.zeros(cx.shape, dtype=bool)
-        for i in range(1, len(pts) - 1):   # fan triangles
-            t = (pts[0], pts[i], pts[i + 1])
-            d = [(t[(k + 1) % 3].x - t[k].x) * (cy - t[k].y) - (t[(k + 1) % 3].y - t[k].y) * (cx - t[k].x)
-                 for k in range(3)]
-            inside |= ((d[0] >= 0) & (d[1] >= 0) & (d[2] >= 0)) | ((d[0] <= 0) & (d[1] <= 0) & (d[2] <= 0))
+        cx = centers[x0:x1][:, None]               # x along axis 0, like the old ij meshgrid
+        cy = centers[y0:y1][None, :]               # y along axis 1
+        inside = np.zeros((x1 - x0, y1 - y0), dtype=bool)
+        ax, ay = pts[0]
+        for i in range(1, len(pts) - 1):           # fan triangles
+            bx_, by_ = pts[i]
+            cx2, cy2 = pts[i + 1]
+            d0 = (bx_ - ax) * (cy - ay) - (by_ - ay) * (cx - ax)
+            d1 = (cx2 - bx_) * (cy - by_) - (cy2 - by_) * (cx - bx_)
+            d2 = (ax - cx2) * (cy - cy2) - (ay - cy2) * (cx - cx2)
+            inside |= (((d0 >= 0) & (d1 >= 0) & (d2 >= 0))
+                       | ((d0 <= 0) & (d1 <= 0) & (d2 <= 0)))
         win, ov = owner[x0:x1, y0:y1], over[x0:x1, y0:y1]   # views
-        ov |= inside & (win >= 0) & (win != f.index)
-        win[inside & (win < 0)] = f.index
-    used = int((owner >= 0).sum())
-    overlap = int(over.sum())
-    return {"uv_maps": len(me.uv_layers), "uv_oob_pct": round(100 * oob / max(total, 1), 2),
-            "uv_zero_area_faces": zero, "uv_overlap_pct": round(100 * overlap / max(used, 1), 2),
-            "uv_coverage_pct": round(100 * used / n / n, 1)}
+        new_owner = inside & (win < 0)
+        new_over = inside & (win >= 0) & (win != pi) & ~ov
+        assigned += int(new_owner.sum())
+        overlap += int(new_over.sum())
+        ov |= new_over
+        win[new_owner] = pi
+        if assigned == total_cells and overlap == total_cells:
+            break                                  # every cell assigned and overlapped already
+    return owner, over, assigned, overlap
+
+
+def _uv_stats(ob, sample=10000):
+    me = ob.data
+    if not me.uv_layers:
+        return {"uv_maps": 0}
+    uv_layer = me.uv_layers.active
+    nloops = len(me.loops)
+    uv = np.empty(nloops * 2, np.float64)
+    uv_layer.data.foreach_get("uv", uv)
+    uv = uv.reshape(-1, 2)
+    outside = (uv < -1e-4) | (uv > 1.0001)
+    oob = int(np.count_nonzero(outside.any(axis=1))) if nloops else 0
+    starts, totals = bx.uv_loop_ranges(me)
+    area2 = bx.uv_area2(me, uv_layer, uv, (starts, totals))
+    zero = int(np.count_nonzero(np.abs(area2) < 1e-12))
+    n = 128
+    _owner, _over, assigned, overlap = _uv_raster(uv, starts, totals, area2, sample, n)
+    return {"uv_maps": len(me.uv_layers), "uv_oob_pct": round(100 * oob / max(nloops, 1), 2),
+            "uv_zero_area_faces": zero, "uv_overlap_pct": round(100 * overlap / max(assigned, 1), 2),
+            "uv_coverage_pct": round(100 * assigned / n / n, 1)}
 
 
 def run(objects=None, profile="game", eps=0.001, tol=0.002, no_modifiers=False, max_tris=300000,
-        uv=True, **_):
+        uv=True, uv_sample=10000, **_):
     bx.object_mode()
     sev = PROFILES[profile]
     obs = [o for o in bx.objects(objects) if o.type == "MESH"]
     if not obs:
         raise ValueError("no mesh objects to check")
+    if uv_sample < 0:
+        raise ValueError("--uv-sample must be zero (raster every face) or positive")
     errors, warnings, per = [], [], {}
 
     def flag(key, msg):
@@ -193,19 +228,22 @@ def run(objects=None, profile="game", eps=0.001, tol=0.002, no_modifiers=False, 
             warnings.append(msg)
 
     # ---- gather world-space triangles of all objects --------------------------------
-    verts, tris, tri_meta = [], [], []      # tri_meta: (obj_i, island_gid, normal)
-    island_info = {}                         # gid -> dict(ob, verts, tris, bbox)
+    blocks = []                              # per object: (verts, tris, normals, obj_ids, island_ids)
+    island_info: dict[int, dict] = {}        # gid -> dict(ob, verts, tris, bbox)
     gid_base = 0
+    base_v = 0
     min_z = math.inf
     for oi, ob in enumerate(obs):
         bm = _mesh_world(ob, not no_modifiers)
         m = {}
         isl = _islands(bm)
-        n_isl = max(isl) + 1 if isl else 0
-        base_v = len(verts)
-        verts.extend(v.co.copy() for v in bm.verts)
-        if bm.verts:
-            min_z = min(min_z, min(v.co.z for v in bm.verts))
+        isl_np = np.asarray(isl, np.int32)
+        n_isl = int(isl_np.max()) + 1 if len(isl_np) else 0
+        nv = len(bm.verts)
+        verts_np = np.fromiter((c for v in bm.verts for c in v.co),
+                               dtype=np.float64, count=nv * 3).reshape(-1, 3)
+        if nv:
+            min_z = min(min_z, float(verts_np[:, 2].min()))
         # topology
         ecount = Counter(len(e.link_faces) for e in bm.edges)
         m["verts"], m["faces"] = len(bm.verts), len(bm.faces)
@@ -217,48 +255,80 @@ def run(objects=None, profile="game", eps=0.001, tol=0.002, no_modifiers=False, 
         m["loose_verts"] = sum(1 for v in bm.verts if not v.link_edges)
         m["degenerate_faces"] = sum(1 for f in bm.faces if f.calc_area() < 1e-10)
         m["zero_length_edges"] = sum(1 for e in bm.edges if e.calc_length() < 1e-7)
+        # The largest per-object Python temporary: one key per directed loop. Released below.
         directed = Counter((loop.vert.index, loop.link_loop_next.vert.index) for f in bm.faces for loop in f.loops)
         m["inconsistent_normals_edges"] = sum(1 for k, c in directed.items() if c > 1)
         kd = KDTree(len(bm.verts))
         for v in bm.verts:
             kd.insert(v.co, v.index)
         kd.balance()
-        m["duplicate_verts"] = sum(1 for v in bm.verts
-                                   if len(kd.find_range(v.co, 1e-5)) > 1) // 2
+        parent = list(range(len(bm.verts)))
+
+        def find(i):
+            while parent[i] != i:
+                parent[i] = parent[parent[i]]
+                i = parent[i]
+            return i
+
+        for v in bm.verts:
+            for _co, idx, _dist in kd.find_range(v.co, 1e-5):
+                if idx > v.index:
+                    ra, rb = find(v.index), find(idx)
+                    if ra != rb:
+                        parent[ra] = rb
+        clusters = Counter(find(i) for i in range(len(bm.verts)))
+        m["duplicate_verts"] = sum(c - 1 for c in clusters.values() if c > 1)
         m["islands"] = n_isl
-        # per-island volume sign + bbox (closed islands only for inversion test)
-        vol, closed = defaultdict(float), defaultdict(lambda: True)
+        # closed flags, island reference point and bboxes (all before triangulation)
+        closed_np = np.ones(n_isl, dtype=bool)
         for e in bm.edges:
             if len(e.link_faces) != 2:
-                closed[isl[e.verts[0].index]] = False
-        bm_t = bm.copy()
-        bmesh.ops.triangulate(bm_t, faces=bm_t.faces[:])
-        bm_t.verts.ensure_lookup_table()
-        # signed volume about a point of the island itself: about the world origin, float32
-        # cancellation turns small parts far from it (3 mm parts 2 m out) "inside out"
-        ref = {}
+                closed_np[isl[e.verts[0].index]] = False
+        ref = np.zeros((n_isl, 3), np.float64)
+        seen = np.zeros(n_isl, dtype=bool)
         for v in bm.verts:
-            ref.setdefault(isl[v.index], v.co.copy())
-        for f in bm_t.faces:
-            g = isl[f.verts[0].index]
-            o = ref[g]
-            a, b, c = (v.co - o for v in f.verts)
-            vol[g] += a.dot(b.cross(c)) / 6.0
-            tris.append(tuple(base_v + v.index for v in f.verts))
-            tri_meta.append((oi, gid_base + g, f.normal.copy()))
-        bm_t.free()
-        m["inside_out_islands"] = sum(1 for g in range(n_isl) if closed[g] and vol[g] < -1e-9)
-        groups = defaultdict(list)
-        for i, g in enumerate(isl):
-            groups[g].append(i)
-        for g, idx in groups.items():
-            pts = [bm.verts[i].co for i in idx]
-            lo = Vector((min(p.x for p in pts), min(p.y for p in pts), min(p.z for p in pts)))
-            hi = Vector((max(p.x for p in pts), max(p.y for p in pts), max(p.z for p in pts)))
-            island_info[gid_base + g] = {"ob": ob.name, "verts": [base_v + i for i in idx],
-                                         "center": (lo + hi) / 2, "size": (hi - lo).length,
-                                         "closed": closed[g], "tris": []}
+            g = isl[v.index]
+            if not seen[g]:
+                ref[g] = v.co
+                seen[g] = True
+        if nv:
+            order = np.argsort(isl_np, kind="stable")
+            for group in np.split(order, np.flatnonzero(np.diff(isl_np[order])) + 1):
+                g = int(isl_np[group[0]])
+                pts = verts_np[group]
+                lo, hi = pts.min(0), pts.max(0)
+                island_info[gid_base + g] = {
+                    "ob": ob.name, "verts": (base_v + group).astype(np.int32),
+                    "center": ((lo + hi) / 2).tolist(), "size": float(np.linalg.norm(hi - lo)),
+                    "closed": bool(closed_np[g]), "tris": []}
+            del order
+        # triangulate in place: the n-gon metrics above are already recorded
+        bmesh.ops.triangulate(bm, faces=bm.faces[:])
+        bm.faces.ensure_lookup_table()
+        bm.normal_update()
+        ntri = len(bm.faces)
+        tri_np = np.fromiter((v.index for f in bm.faces for v in f.verts),
+                             dtype=np.int32, count=ntri * 3).reshape(-1, 3)
+        normals_np = np.fromiter((c for f in bm.faces for c in f.normal),
+                                 dtype=np.float32, count=ntri * 3).reshape(-1, 3)
+        island_ids_np = np.fromiter((gid_base + isl[f.verts[0].index] for f in bm.faces),
+                                    dtype=np.int32, count=ntri)
+        # Signed volume about a point of the island itself. About the world origin,
+        # cancellation turns small parts far from it (3 mm parts 2 m out) "inside out".
+        g_local = island_ids_np - gid_base
+        va = verts_np[tri_np[:, 0]] - ref[g_local]
+        vb = verts_np[tri_np[:, 1]] - ref[g_local]
+        vc = verts_np[tri_np[:, 2]] - ref[g_local]
+        vol = np.bincount(g_local, weights=np.einsum("ij,ij->i", va, np.cross(vb, vc)) / 6.0,
+                          minlength=n_isl)
+        m["inside_out_islands"] = int(np.count_nonzero(closed_np & (vol < -1e-9)))
+        tri_np += base_v
+        blocks.append((verts_np, tri_np, normals_np, np.full(ntri, oi, np.int32), island_ids_np))
+        base_v += nv
         gid_base += n_isl
+        # release the large per-object temporaries before the remaining checks
+        del directed, clusters, ecount, kd
+        del isl, isl_np, ref, closed_np, g_local, va, vb, vc, vol
         # transforms
         s = ob.scale
         m["scale"] = bx.r(tuple(s), 3)
@@ -290,10 +360,7 @@ def run(objects=None, profile="game", eps=0.001, tol=0.002, no_modifiers=False, 
                 flag("wt", f"{ob.name}: {over4} verts with >4 bone influences")
         # uv
         if uv:
-            bm_l = bmesh.new()
-            bm_l.from_mesh(ob.data)
-            m.update(_uv_stats(ob, bm_l))
-            bm_l.free()
+            m.update(_uv_stats(ob, uv_sample))
             if m["uv_maps"] == 0:
                 flag("uv", f"{ob.name}: no UV map")
             else:
@@ -329,42 +396,81 @@ def run(objects=None, profile="game", eps=0.001, tol=0.002, no_modifiers=False, 
             errors.append(f"{ob.name}: {m['tris']} tris > {profile} limit {lim}")
         per[ob.name] = m
 
+    if blocks:
+        verts = np.concatenate([blk[0] for blk in blocks])
+        tris = np.concatenate([blk[1] for blk in blocks])
+        normals = np.concatenate([blk[2] for blk in blocks])
+        obj_ids = np.concatenate([blk[3] for blk in blocks])
+        island_ids = np.concatenate([blk[4] for blk in blocks])
+    else:
+        verts = np.zeros((0, 3), np.float64)
+        tris = np.zeros((0, 3), np.int32)
+        normals = np.zeros((0, 3), np.float32)
+        obj_ids = np.zeros(0, np.int32)
+        island_ids = np.zeros(0, np.int32)
+    del blocks                                   # the concatenated arrays replace the per-object copies
+
     if len(tris) > max_tris:
         warnings.append(f"{len(tris)} tris > max_tris {max_tris}: z-fighting/floating checks skipped")
         return _result(errors, warnings, per, min_z, tol, [], [], [], skipped=["zfighting", "floating"])
 
     bvh = BVHTree.FromPolygons(verts, tris, epsilon=0.0)
-    tri_sets = [set(t) for t in tris]
-    for ti, (_, g, _) in enumerate(tri_meta):
-        island_info[g]["tris"].append(ti)
+    if len(island_ids):
+        order = np.argsort(island_ids, kind="stable")
+        for group in np.split(order, np.flatnonzero(np.diff(island_ids[order])) + 1):
+            island_info[int(island_ids[group[0]])]["tris"] = group.astype(np.int32)
 
     # ---- z-fighting: parallel faces within eps whose areas overlap --------------------
+    # Keep the exact four-sample search. Flat memoryviews give Python scalars without
+    # retaining per-triangle lists or a sample-point cache; NumPy only precomputes the
+    # normal lengths and evaluates the same float32 dot product as before.
     zf_pairs, contact_pairs = set(), set()
-    for ti, t in enumerate(tris):
-        a, b, c = (verts[i] for i in t)
-        n = tri_meta[ti][2]
-        if n.length < 0.5:
+    norm_sq = np.einsum("ij,ij->i", normals, normals)
+    find_range = bvh.find_nearest_range
+    vf = memoryview(verts.ravel())
+    tf = memoryview(tris.ravel())
+    nf = memoryview(normals.ravel())
+    for ti in range(len(tris)):
+        if norm_sq[ti] < 0.25:               # same skip as the old n.length < 0.5
             continue
-        cen = (a + b + c) / 3
-        for p in (cen, cen.lerp(a, .6), cen.lerp(b, .6), cen.lerp(c, .6)):
-            for _, _, tj, _ in bvh.find_nearest_range(p, eps):
-                if tj is None or tj == ti:
+        i0, i1, i2 = tf[3 * ti], tf[3 * ti + 1], tf[3 * ti + 2]
+        ax, ay, az = vf[3 * i0], vf[3 * i0 + 1], vf[3 * i0 + 2]
+        bx_, by_, bz_ = vf[3 * i1], vf[3 * i1 + 1], vf[3 * i1 + 2]
+        cx, cy, cz = vf[3 * i2], vf[3 * i2 + 1], vf[3 * i2 + 2]
+        gx, gy, gz = (ax + bx_ + cx) / 3, (ay + by_ + cy) / 3, (az + bz_ + cz) / 3
+        seen = set()
+        for p in ((gx, gy, gz),
+                  (gx + (ax - gx) * .6, gy + (ay - gy) * .6, gz + (az - gz) * .6),
+                  (gx + (bx_ - gx) * .6, gy + (by_ - gy) * .6, gz + (bz_ - gz) * .6),
+                  (gx + (cx - gx) * .6, gy + (cy - gy) * .6, gz + (cz - gz) * .6)):
+            for _, _, tj, _ in find_range(p, eps):
+                if tj is None or tj == ti or tj in seen:
                     continue
-                if tri_sets[ti] & tri_sets[tj]:
+                seen.add(tj)
+                j0, j1, j2 = tf[3 * tj], tf[3 * tj + 1], tf[3 * tj + 2]
+                if (i0 == j0 or i0 == j1 or i0 == j2 or i1 == j0 or i1 == j1 or i1 == j2
+                        or i2 == j0 or i2 == j1 or i2 == j2):
                     continue
-                n2 = tri_meta[tj][2]
-                d = n.dot(n2)
+                pair = (ti, tj) if ti < tj else (tj, ti)
+                if pair in zf_pairs or pair in contact_pairs:
+                    continue
+                d = float(np.dot(normals[ti], normals[tj]))
                 if abs(d) < 0.999:
                     continue
-                a2, b2, c2 = (verts[i] for i in tris[tj])
-                q = p - n2 * n2.dot(p - a2)
-                if _point_in_tri(q, a2, b2, c2, n2):
-                    (zf_pairs if d > 0 else contact_pairs).add((min(ti, tj), max(ti, tj)))
+                n2x, n2y, n2z = nf[3 * tj], nf[3 * tj + 1], nf[3 * tj + 2]
+                a2 = (vf[3 * j0], vf[3 * j0 + 1], vf[3 * j0 + 2])
+                b2 = (vf[3 * j1], vf[3 * j1 + 1], vf[3 * j1 + 2])
+                c2 = (vf[3 * j2], vf[3 * j2 + 1], vf[3 * j2 + 2])
+                dp = (p[0] - a2[0]) * n2x + (p[1] - a2[1]) * n2y + (p[2] - a2[2]) * n2z
+                q = (p[0] - n2x * dp, p[1] - n2y * dp, p[2] - n2z * dp)
+                if _point_in_tri_scalars(a2, b2, c2, q, (n2x, n2y, n2z)):
+                    (zf_pairs if d > 0 else contact_pairs).add(pair)
+    del vf, tf, nf, norm_sq
 
     def _describe(pairs):
         out = Counter()
         for i, j in pairs:
-            oa, ob_ = obs[tri_meta[i][0]].name, obs[tri_meta[j][0]].name
+            oa, ob_ = obs[obj_ids[i]].name, obs[obj_ids[j]].name
             out[f"{oa}<->{ob_}" if oa != ob_ else oa] += 1
         return [{"where": k, "tri_pairs": v} for k, v in out.most_common(20)]
     zf = _describe(zf_pairs)
@@ -377,7 +483,7 @@ def run(objects=None, profile="game", eps=0.001, tol=0.002, no_modifiers=False, 
     # ---- floating / detached islands ------------------------------------------------------
     floating, enclosed = [], []
     if len(island_info) > 1:
-        tri_island = [m_[1] for m_ in tri_meta]
+        tri_island = island_ids
         biggest = max(island_info, key=lambda g: island_info[g]["size"])
         for g, info in island_info.items():
             if g == biggest:
@@ -392,14 +498,14 @@ def run(objects=None, profile="game", eps=0.001, tol=0.002, no_modifiers=False, 
                         break
                 if touching:
                     break
-            if not touching and info["tris"]:
-                sub = BVHTree.FromPolygons(verts, [tris[t] for t in info["tris"]], epsilon=0.0)
+            if not touching and len(info["tris"]):
+                sub = BVHTree.FromPolygons(verts, tris[info["tris"]], epsilon=0.0)
                 touching = any(tri_island[j] != g for _, j in sub.overlap(bvh))
             if touching:
                 continue
             # inside another closed island? (eyes in a head, internal parts) -> parity ray test
             org, hits, d = info["center"], 0, Vector((0.137, 0.271, 0.953)).normalized()
-            p = org.copy()
+            p = Vector(org)
             for _ in range(64):
                 loc, _, tj, _ = bvh.ray_cast(p, d)
                 if loc is None:
@@ -434,5 +540,7 @@ if __name__ == "__main__":
     p.add_argument("--tol", type=float, default=0.002, help="contact tolerance for detached parts (m)")
     p.add_argument("--no-modifiers", action="store_true")
     p.add_argument("--max-tris", type=int, default=300000)
+    p.add_argument("--uv-sample", type=int, default=10000,
+                   help="rasterize at most this many faces for UV overlap (0 = every face)")
     p.add_argument("--no-uv", dest="uv", action="store_false")
     bx.cli(run, p)

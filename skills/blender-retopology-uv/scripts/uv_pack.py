@@ -15,6 +15,7 @@ import sys
 
 import bmesh
 import bpy
+import numpy as np
 
 sys.path.insert(0, os.path.dirname(__file__))
 import _bpyx as bx  # noqa: E402
@@ -37,13 +38,12 @@ def _seams_from_sharp(ob, angle):
 
 def _collapsed_ratio(ob):
     """Fraction of faces whose UV area is ~0 (failed unwrap)."""
-    uv = ob.data.uv_layers.active.data
-    bad = 0
-    for p in ob.data.polygons:
-        pts = [uv[i].uv for i in p.loop_indices]
-        a = sum(pts[i].x * pts[i - 1].y - pts[i - 1].x * pts[i].y for i in range(len(pts)))
-        bad += abs(a) < 1e-10
-    return bad / max(len(ob.data.polygons), 1)
+    me, uv_layer = ob.data, ob.data.uv_layers.active
+    if uv_layer is None or not me.polygons:
+        return 0.0
+    area2 = bx.uv_area2(me, uv_layer)
+    bad = int(np.count_nonzero(np.abs(area2) < 1e-10))
+    return bad / len(me.polygons)
 
 
 def run(objects=None, method="smart", angle=66.0, seams_from_sharp=None, res=2048, margin_px=8,

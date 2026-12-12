@@ -9,14 +9,14 @@ Use it only for reviewed code. No user installation or preference writes by the 
 """
 import importlib.util
 import os
-from pathlib import Path
 import subprocess
 import sys
 import tempfile
-import tomllib
 import zipfile
+from pathlib import Path
 
 import bpy
+import tomllib
 
 sys.path.insert(0, os.path.dirname(__file__))
 import _bpyx as bx  # noqa: E402

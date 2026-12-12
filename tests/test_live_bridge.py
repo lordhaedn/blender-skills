@@ -5,16 +5,18 @@ Run from the host with:
     python tools/run_tests.py --live
 
 The suite skips itself when no live session answers the handshake, so normal
-CI stays headless. Tests never reset the live scene; every object they create
-is removed in a finally block.
+CI stays headless. These tests never reset the live scene; every object they
+create is removed in a finally block. The GPU-only tests in test_gpu_live.py
+are part of the same --live run but are separate: they reset the scene after
+checking that it is pristine (or after BAS_LIVE_RESET and a checkpoint).
 """
 import json
 import os
-from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / "skills" / "blender-core" / "scripts"

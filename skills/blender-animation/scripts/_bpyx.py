@@ -15,6 +15,7 @@ import re
 import sys
 
 import bpy
+import numpy as np
 
 MARK = "@@JSON@@"
 IMPORT_EXTENSIONS = {".fbx", ".glb", ".gltf", ".obj", ".stl", ".ply", ".abc",
@@ -409,6 +410,38 @@ def mesh_tris(ob, evaluated=True):
     me = ob.data
     me.calc_loop_triangles()
     return len(me.loop_triangles)
+
+
+def uv_loop_ranges(me):
+    """Loop start and loop total per polygon as int32 arrays."""
+    starts = np.empty(len(me.polygons), np.int32)
+    totals = np.empty(len(me.polygons), np.int32)
+    me.polygons.foreach_get("loop_start", starts)
+    me.polygons.foreach_get("loop_total", totals)
+    return starts, totals
+
+
+def uv_area2(me, uv_layer, uv=None, ranges=None):
+    """Signed UV polygon areas, one value per polygon, following each polygon's loop chain.
+
+    Pass a fetched `uv` array of shape (loops, 2) and/or the (starts, totals) arrays from
+    uv_loop_ranges() to reuse them instead of reading the mesh again.
+    """
+    nloops, npoly = len(me.loops), len(me.polygons)
+    if not nloops or not npoly:
+        return np.zeros(0, np.float64)
+    if uv is None:
+        uv = np.empty(nloops * 2, np.float64)
+        uv_layer.data.foreach_get("uv", uv)
+        uv = uv.reshape(-1, 2)
+    if ranges is None:
+        starts, totals = uv_loop_ranges(me)
+    else:
+        starts, totals = ranges
+    nxt = np.arange(1, nloops + 1)
+    nxt[starts + totals - 1] = starts
+    cross = uv[:, 0] * uv[nxt, 1] - uv[nxt, 0] * uv[:, 1]
+    return np.add.reduceat(cross, starts)
 
 
 def r(v, n=4):
