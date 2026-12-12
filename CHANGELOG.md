@@ -1,5 +1,9 @@
 # Changelog
 
+## [Unreleased]
+
+- Removed the standalone installer and its package metadata. Install from a checkout with the Bash or PowerShell installer.
+
 ## [2.0.0] - 2026-12-12
 
 ### Agent workflows
@@ -20,10 +24,10 @@
 
 - Verified locally on Blender 5.2.5 LTS, 5.3.0 and 5.3.1. Native Gaussian splat import requires 5.3. The scanner can inspect file headers on 5.2.
 - Added a regression test for Geometry Nodes Image Texture color sampling. Recheck sRGB graphs created on 5.3.0 after upgrading to 5.3.1. See [the measured values](skills/blender-core/references/api-changes-5x.md#blender-531).
-- Improved render output checks, texture baking, animation handoffs, asset budgets, unit conversions, shared-data protection and repeatable edits. CI now covers four Blender builds and a temporary project installed from the npm archive.
+- Improved render output checks, texture baking, animation handoffs, asset budgets, unit conversions, shared-data protection and repeatable edits. CI now covers four Blender builds and a temporary project installed from a packaged archive.
 
 ## [1.4.3] - 2026-12-07
-- Marketplace: claude.ai no longer rejects the plugin with "1 plugin failed validation". It refuses a plugin that has a `bin/` folder, so the npm CLI moved to `cli/` (the `blender-skills` command is unchanged) (#26).
+- Marketplace: claude.ai no longer rejects the plugin with "1 plugin failed validation". It refuses a plugin that has a `bin/` folder, so the installer moved out of `bin/`.
 - `export_asset`: hidden, viewport-disabled, render-disabled or unselectable objects you list (for example the LODs `make_lods` hides) are revealed for the export and restored after, instead of silently dropping out of the file. `objects` in the report now lists what was really written, and objects outside the active view layer are reported in `warnings` (#27, thanks @jaredt1564).
 - `smart_material`: no more `KeyError: 'Result_Color'` when a Mix node drives Base Color; the original links are restored by socket identifier (#27).
 - `bake_maps`: AO and thickness hide every object outside the bake set (collision proxies, props, ground) so they cannot occlude; the all-black AO is gone, and ignored objects are listed in `ao_ignored_objects`. With `--high`, curvature is baked from the high mesh's Pointiness, which removes the false edges along UV seams; a high mesh too coarse for Pointiness falls back to the normal-derived map with a warning (#27).
@@ -32,17 +36,17 @@
 
 ## [1.4.2] - 2026-12-04
 - The Blender runner converts more file arguments for WSL, including texture lists, batch inputs, and inline `--flag=value` paths. Invalid runner arguments show usage, and Blender starts with factory preferences before opening an input file.
-- The npm, Bash, and PowerShell installers validate selections before writing to the target. Uninstall counts actual removals. The npm installer restores the previous skill if a replacement fails.
-- The documented `./install/install.sh` command works directly from a fresh clone, and npm packages exclude Python bytecode and installer tests.
+- The Bash and PowerShell installers validate selections before writing to the target. Uninstall counts actual removals.
+- The documented `./install/install.sh` command works directly from a fresh clone.
 - Batch conversion rejects outputs that would overwrite an input or collide across shards, reports failed loads, and gives clearer errors for empty inputs and invalid shards.
 - Added Windows installer smoke checks and regression tests for WSL paths, installer rollback, and batch conversion collisions.
 
 ## [1.4.1] - 2026-12-03
 - `run_in_blender`: finds a Windows Blender from WSL2, converts WSL paths for `blender.exe`; `BLENDER_EXE` still overrides (#22, thanks @sandikodev).
-- npm installer: `--agent auto` detects the agent in use (#22).
+- Agent detection: `--agent auto` detects the agent in use (#22).
 
 ## [1.4.0] - 2026-12-01
-- npm: `npx @el4cteo/blender-skills` installs the skills for Claude Code, Codex, OpenCode, Gemini CLI, Copilot and Cursor (`--agent`, `--project`, `--skills`, `uninstall`, `list`).
+- A command-line installer installed the skills for Claude Code, Codex, OpenCode, Gemini CLI, Copilot and Cursor (`--agent`, `--project`, `--skills`, `uninstall`, `list`).
 
 ## [1.3.5] - 2026-12-01
 - Codex: installable via marketplace (#21, thanks @GamerDubz).

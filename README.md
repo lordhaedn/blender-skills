@@ -7,7 +7,6 @@
 <p align="center">
   <a href="https://github.com/EL4CTEO/blender-skills/releases"><img src="https://img.shields.io/github/v/release/EL4CTEO/blender-skills" alt="release"></a>
   <a href="https://github.com/EL4CTEO/blender-skills/actions/workflows/ci.yml"><img src="https://github.com/EL4CTEO/blender-skills/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <a href="https://www.npmjs.com/package/@el4cteo/blender-skills"><img src="https://img.shields.io/npm/v/@el4cteo/blender-skills?color=cb3837&label=npm" alt="npm"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/EL4CTEO/blender-skills" alt="MIT"></a>
 </p>
 
@@ -32,7 +31,7 @@ Agents can discover installed commands with `--list`, query their JSON argument 
 
 ## Install
 
-Choose one method per project. Check the installed version before using the 2.0 commands. To use the exact release regardless of the npm dist-tag, [download the tagged source](https://github.com/EL4CTEO/blender-skills/releases/tag/v2.0.0).
+Choose one method per project. Check the installed version before using the 2.0 commands. To use the exact release, [download the tagged source](https://github.com/EL4CTEO/blender-skills/releases/tag/v2.0.0).
 
 **Codex**
 
@@ -54,19 +53,6 @@ codex plugin list --marketplace blender-agent-skills
 /plugin marketplace add EL4CTEO/blender-skills
 /plugin install blender-agent-skills@blender-agent-skills
 ```
-
-**npm** · Node.js 18+
-
-The commands below use the current public version. Check it with `npm view @el4cteo/blender-skills version`. A staged package becomes available to `npx` after approval.
-
-```bash
-npx @el4cteo/blender-skills list
-npx @el4cteo/blender-skills --agent codex --project .
-npx @el4cteo/blender-skills --project . --skills blender-core,blender-asset-qa
-npx @el4cteo/blender-skills uninstall --agent codex --project .
-```
-
-With no flags, the installer writes to `~/.claude/skills` and `~/.agents/skills`. Choose `--agent claude|agents|codex|opencode|gemini|copilot|cursor|all|auto` to control scope. Use the same project and agent options to uninstall. For a minimal installation include `blender-core` alongside the desired specialists.
 
 **From a checkout**
 
@@ -173,12 +159,11 @@ python tools/sync_shared.py --check
 python tools/validate_skills.py --strict
 python tools/trigger_check.py
 python -m unittest discover -s tests/unit
-node --test cli/blender-skills.test.js
 python tools/run_tests.py
 python tools/smoke_agent.py
 ```
 
-The routing test is a lexical regression check. The Blender suite executes real scenes and validates CLI examples against both argument parsers. The smoke test uses a local package in a temporary project and checks a saved scene, a rendered PNG and a re-imported GLB. Set `BAS_SKIP_GPU=1` on machines without a graphics context.
+The routing test is a lexical regression check. The Blender suite executes real scenes and validates CLI examples against both argument parsers. The smoke test installs the skills into a temporary project and checks a saved scene, a rendered PNG and a re-imported GLB. Set `BAS_SKIP_GPU=1` on machines without a graphics context.
 
 ## Star History
 

@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
-"""Exercise the published-style npm install and JSON CLI in a clean project with spaces.
+"""Exercise the platform installer and JSON CLI in a clean project with spaces.
 
-Usage: python tools/smoke_agent.py [--archive package.tgz]
-Requires a host Python, Node.js, npm (unless --archive) and Blender. No registry writes.
+Usage: python tools/smoke_agent.py
+Requires a host Python, Blender and the platform installer (Bash or PowerShell).
 """
-import argparse
 import json
 import os
 from pathlib import Path
@@ -12,7 +11,6 @@ import shutil
 import struct
 import subprocess
 import sys
-import tarfile
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -25,28 +23,22 @@ def command(args, cwd, expected=0):
     return p.stdout
 
 
-def unpack(archive, dest):
-    """Only copy regular files from the local package. Never install to the user profile."""
-    with tarfile.open(archive, mode="r:gz") as tgz:
-        for member in tgz:
-            path = (dest / member.name).resolve()
-            if not member.isfile() or not path.is_relative_to(dest / "package"):
-                raise ValueError(f"unexpected package member: {member.name}")
-            if "__pycache__" in path.parts or path.suffix == ".pyc" or path.name.endswith(".test.js"):
-                raise ValueError(f"unexpected build artifact: {member.name}")
-            path.parent.mkdir(parents=True, exist_ok=True)
-            with tgz.extractfile(member) as src, path.open("wb") as target:
-                shutil.copyfileobj(src, target)
-    return dest / "package"
+def install_skills(project):
+    """Install into a disposable project. Never touch the user profile."""
+    if os.name == "nt":
+        powershell = shutil.which("powershell") or shutil.which("pwsh")
+        if not powershell:
+            raise RuntimeError("PowerShell is required on Windows")
+        command([powershell, "-NoProfile", "-ExecutionPolicy", "Bypass",
+                 "-File", str(ROOT / "install" / "install.ps1"),
+                 "-Project", str(project), "-Agent", "agents"], ROOT)
+    else:
+        command([str(ROOT / "install" / "install.sh"),
+                 "--project", str(project), "--agent", "agents", "--copy"], ROOT)
 
 
-def exercise(project, package):
-    cli = package / "cli" / "blender-skills.js"
-    expected_version = json.loads((ROOT / "package.json").read_text("utf-8"))["version"]
-    actual_version = command(["node", str(cli), "--version"], ROOT).strip()
-    if actual_version != expected_version:
-        raise ValueError(f"archive version {actual_version} differs from checkout {expected_version}")
-    command(["node", str(cli), "--agent", "codex", "--project", str(project)], ROOT)
+def exercise(project):
+    install_skills(project)
     skills = project / ".agents" / "skills"
     runner = skills / "blender-core" / "scripts" / "run_in_blender.py"
     source = ROOT / "skills"
@@ -109,25 +101,12 @@ def exercise(project, package):
     assert checked["positions"]["samples"] == 2, checked
     rejected = stage("check_export", "--file", delivery, "--max-tris", "10", gate=True, expected=3)
     assert rejected["errors"], rejected
-    print("OK: installed CLI, JSON errors, saved scenes, PNG, GLB re-import, positive and negative gates")
+    print("OK: installed skills, JSON errors, saved scenes, PNG, GLB re-import, positive and negative gates")
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--archive", type=Path, help="test an existing local npm tarball")
-    args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="blender skills ") as tmp:
-        dest = Path(tmp).resolve()
-        archive = args.archive
-        if archive is None:
-            npm = shutil.which("npm.cmd" if os.name == "nt" else "npm")
-            result = command([npm, "pack", "--offline", "--ignore-scripts", "--json",
-                              "--pack-destination", str(dest)], ROOT)
-            packed = json.loads(result)
-            # npm 12 keys the result by package name. Older npm versions return a list.
-            entry = next(iter(packed.values())) if isinstance(packed, dict) else packed[0]
-            archive = dest / entry["filename"]
-        exercise(dest / "agent project", unpack(archive, dest))
+        exercise(Path(tmp).resolve() / "agent project")
 
 
 if __name__ == "__main__":

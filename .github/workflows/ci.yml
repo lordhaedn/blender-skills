@@ -20,7 +20,6 @@ jobs:
       - run: python tools/validate_skills.py --strict
       - run: python -m unittest discover -s tests/unit
       - run: python tools/trigger_check.py
-      - run: node --test cli/blender-skills.test.js
       - name: Bash installer smoke test
         run: |
           project="$RUNNER_TEMP/blender skills"
@@ -40,10 +39,6 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-      - run: node --test cli/blender-skills.test.js
       - name: PowerShell installer smoke test
         shell: powershell
         run: |
@@ -100,5 +95,5 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libxi6 libxkbcommon0 libxxf86vm1 libxfixes3 libxrender1 libgl1 libegl1 libsm6
       - name: Run tests
         run: BLENDER_EXE=~/blender/blender python3 tools/run_tests.py
-      - name: Exercise the packaged command line
+      - name: Smoke test the installed skills
         run: BLENDER_EXE=~/blender/blender python3 tools/smoke_agent.py
