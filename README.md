@@ -132,9 +132,17 @@ python tools/trigger_check.py
 python -m unittest discover -s tests/unit
 python tools/run_tests.py
 python tools/smoke_agent.py
+
+uvx ruff@0.17.7 check .
+uvx ty@1.4.0 check tools tests/unit skills/blender-core/scripts/run_in_blender.py skills/blender-core/scripts/mcp_live.py
+uvx ty@1.4.0 check .
 ```
 
 The routing test is a lexical regression check. The Blender suite executes real scenes and validates CLI examples against both argument parsers. The smoke test installs the skills into a temporary project and checks a saved scene, a rendered PNG and a re-imported GLB. Set `BAS_SKIP_GPU=1` on machines without a graphics context.
+
+`uvx` tools are verification-only, not runtime dependencies. The strict host `ty` command must pass on its own; the whole-project `ty` run uses `.github/ty-baseline.json`, a regression gate for untyped Blender APIs rather than a claim that those scripts are fully typed. Refresh it deliberately with `uvx ty@1.4.0 check --update-baseline .` after an intended refactor.
+
+`qa_check` rasterizes at most `--uv-sample` faces when estimating UV overlap (10000 by default, `0` samples every face). CLI deadlines are configurable: `BLENDER_TIMEOUT` (seconds, default 300, `0` disables it), `BAS_TEST_TIMEOUT` (default 1800) and `BAS_SMOKE_TIMEOUT` (default 900).
 
 ## Original Credits
 

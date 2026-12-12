@@ -17,6 +17,7 @@ MODULE_PATH = os.path.join(
     "mcp_live.py",
 )
 spec = importlib.util.spec_from_file_location("mcp_live", MODULE_PATH)
+assert spec is not None and spec.loader is not None
 mcp_live = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mcp_live)
 

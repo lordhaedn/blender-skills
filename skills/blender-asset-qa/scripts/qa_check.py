@@ -4,7 +4,7 @@
 Pass the objects of ONE asset (they are checked together: islands far from all others = floating).
 Usage:
   blender -b f.blend -P qa_check.py -- [--objects A B] [--profile game|render|print|roblox]
-      [--eps 0.001] [--tol 0.002] [--no-modifiers] [--max-tris 300000]
+      [--eps 0.001] [--tol 0.002] [--no-modifiers] [--max-tris 300000] [--uv-sample 10000]
   Blender Lab MCP (execute_blender_code): import qa_check; result = qa_check.run(objects=["Chair"], profile="game")
 Returns {"pass": bool, "errors": [...], "warnings": [...], "objects": {name: metrics}}.
 """
@@ -131,29 +131,30 @@ def _point_in_tri(p, a, b, c, n):
     return True
 
 
-def _uv_stats(ob, bm_local):
+def _uv_stats(ob, sample=10000):
     me = ob.data
     if not me.uv_layers:
         return {"uv_maps": 0}
-    uv = bm_local.loops.layers.uv.active
-    oob = total = zero = 0
+    uv_layer = me.uv_layers.active
+    nloops, npoly = len(me.loops), len(me.polygons)
+    uv = np.empty(nloops * 2, np.float64)
+    uv_layer.data.foreach_get("uv", uv)
+    uv = uv.reshape(-1, 2)
+    outside = (uv < -1e-4) | (uv > 1.0001)
+    oob = int(np.count_nonzero(outside.any(axis=1))) if nloops else 0
+    area2 = bx.uv_area2(me, uv_layer)
+    zero = int(np.count_nonzero(np.abs(area2) < 1e-12))
     n = 128
     # coarse raster: a cell is used when its centre lies in a face, overlapped when in 2+ faces.
     # Fixed-size arrays: memory does not grow with faces stacked on the same cells.
     owner = np.full((n, n), -1, dtype=np.int64)
     over = np.zeros((n, n), dtype=bool)
-    step = max(1, len(bm_local.faces) // 30000)  # sample huge meshes
-    for f in list(bm_local.faces)[::step]:
-        pts = [loop[uv].uv.copy() for loop in f.loops]
-        for p in pts:
-            total += 1
-            if p.x < -1e-4 or p.y < -1e-4 or p.x > 1.0001 or p.y > 1.0001:
-                oob += 1
-        a2 = sum(pts[i].x * pts[(i + 1) % len(pts)].y - pts[(i + 1) % len(pts)].x * pts[i].y
-                 for i in range(len(pts)))
-        if abs(a2) < 1e-12:
-            zero += 1
+    step = 1 if sample <= 0 else max(1, npoly // max(1, sample))  # sample huge meshes
+    for pi in range(0, npoly, step):
+        if abs(area2[pi]) < 1e-12:
             continue
+        f = me.polygons[pi]
+        pts = [uv_layer.data[li].uv for li in range(f.loop_start, f.loop_start + f.loop_total)]
         xs, ys = [p.x for p in pts], [p.y for p in pts]
         x0, x1 = max(0, int(min(xs) * n)), min(n, int(max(xs) * n) + 1)
         y0, y1 = max(0, int(min(ys) * n)), min(n, int(max(ys) * n) + 1)
@@ -167,22 +168,24 @@ def _uv_stats(ob, bm_local):
                  for k in range(3)]
             inside |= ((d[0] >= 0) & (d[1] >= 0) & (d[2] >= 0)) | ((d[0] <= 0) & (d[1] <= 0) & (d[2] <= 0))
         win, ov = owner[x0:x1, y0:y1], over[x0:x1, y0:y1]   # views
-        ov |= inside & (win >= 0) & (win != f.index)
-        win[inside & (win < 0)] = f.index
+        ov |= inside & (win >= 0) & (win != pi)
+        win[inside & (win < 0)] = pi
     used = int((owner >= 0).sum())
     overlap = int(over.sum())
-    return {"uv_maps": len(me.uv_layers), "uv_oob_pct": round(100 * oob / max(total, 1), 2),
+    return {"uv_maps": len(me.uv_layers), "uv_oob_pct": round(100 * oob / max(nloops, 1), 2),
             "uv_zero_area_faces": zero, "uv_overlap_pct": round(100 * overlap / max(used, 1), 2),
             "uv_coverage_pct": round(100 * used / n / n, 1)}
 
 
 def run(objects=None, profile="game", eps=0.001, tol=0.002, no_modifiers=False, max_tris=300000,
-        uv=True, **_):
+        uv=True, uv_sample=10000, **_):
     bx.object_mode()
     sev = PROFILES[profile]
     obs = [o for o in bx.objects(objects) if o.type == "MESH"]
     if not obs:
         raise ValueError("no mesh objects to check")
+    if uv_sample < 0:
+        raise ValueError("--uv-sample must be zero (raster every face) or positive")
     errors, warnings, per = [], [], {}
 
     def flag(key, msg):
@@ -194,7 +197,7 @@ def run(objects=None, profile="game", eps=0.001, tol=0.002, no_modifiers=False, 
 
     # ---- gather world-space triangles of all objects --------------------------------
     verts, tris, tri_meta = [], [], []      # tri_meta: (obj_i, island_gid, normal)
-    island_info = {}                         # gid -> dict(ob, verts, tris, bbox)
+    island_info: dict[int, dict] = {}        # gid -> dict(ob, verts, tris, bbox)
     gid_base = 0
     min_z = math.inf
     for oi, ob in enumerate(obs):
@@ -223,11 +226,26 @@ def run(objects=None, profile="game", eps=0.001, tol=0.002, no_modifiers=False, 
         for v in bm.verts:
             kd.insert(v.co, v.index)
         kd.balance()
-        m["duplicate_verts"] = sum(1 for v in bm.verts
-                                   if len(kd.find_range(v.co, 1e-5)) > 1) // 2
+        parent = list(range(len(bm.verts)))
+
+        def find(i):
+            while parent[i] != i:
+                parent[i] = parent[parent[i]]
+                i = parent[i]
+            return i
+
+        for v in bm.verts:
+            for _co, idx, _dist in kd.find_range(v.co, 1e-5):
+                if idx > v.index:
+                    ra, rb = find(v.index), find(idx)
+                    if ra != rb:
+                        parent[ra] = rb
+        clusters = Counter(find(i) for i in range(len(bm.verts)))
+        m["duplicate_verts"] = sum(c - 1 for c in clusters.values() if c > 1)
         m["islands"] = n_isl
         # per-island volume sign + bbox (closed islands only for inversion test)
-        vol, closed = defaultdict(float), defaultdict(lambda: True)
+        vol: defaultdict[int, float] = defaultdict(float)
+        closed: defaultdict[int, bool] = defaultdict(lambda: True)
         for e in bm.edges:
             if len(e.link_faces) != 2:
                 closed[isl[e.verts[0].index]] = False
@@ -236,7 +254,7 @@ def run(objects=None, profile="game", eps=0.001, tol=0.002, no_modifiers=False, 
         bm_t.verts.ensure_lookup_table()
         # signed volume about a point of the island itself: about the world origin, float32
         # cancellation turns small parts far from it (3 mm parts 2 m out) "inside out"
-        ref = {}
+        ref: dict[int, Vector] = {}
         for v in bm.verts:
             ref.setdefault(isl[v.index], v.co.copy())
         for f in bm_t.faces:
@@ -248,7 +266,7 @@ def run(objects=None, profile="game", eps=0.001, tol=0.002, no_modifiers=False, 
             tri_meta.append((oi, gid_base + g, f.normal.copy()))
         bm_t.free()
         m["inside_out_islands"] = sum(1 for g in range(n_isl) if closed[g] and vol[g] < -1e-9)
-        groups = defaultdict(list)
+        groups: defaultdict[int, list[int]] = defaultdict(list)
         for i, g in enumerate(isl):
             groups[g].append(i)
         for g, idx in groups.items():
@@ -290,10 +308,7 @@ def run(objects=None, profile="game", eps=0.001, tol=0.002, no_modifiers=False, 
                 flag("wt", f"{ob.name}: {over4} verts with >4 bone influences")
         # uv
         if uv:
-            bm_l = bmesh.new()
-            bm_l.from_mesh(ob.data)
-            m.update(_uv_stats(ob, bm_l))
-            bm_l.free()
+            m.update(_uv_stats(ob, uv_sample))
             if m["uv_maps"] == 0:
                 flag("uv", f"{ob.name}: no UV map")
             else:
@@ -334,7 +349,6 @@ def run(objects=None, profile="game", eps=0.001, tol=0.002, no_modifiers=False, 
         return _result(errors, warnings, per, min_z, tol, [], [], [], skipped=["zfighting", "floating"])
 
     bvh = BVHTree.FromPolygons(verts, tris, epsilon=0.0)
-    tri_sets = [set(t) for t in tris]
     for ti, (_, g, _) in enumerate(tri_meta):
         island_info[g]["tris"].append(ti)
 
@@ -350,7 +364,8 @@ def run(objects=None, profile="game", eps=0.001, tol=0.002, no_modifiers=False, 
             for _, _, tj, _ in bvh.find_nearest_range(p, eps):
                 if tj is None or tj == ti:
                     continue
-                if tri_sets[ti] & tri_sets[tj]:
+                t2 = tris[tj]
+                if t[0] in t2 or t[1] in t2 or t[2] in t2:
                     continue
                 n2 = tri_meta[tj][2]
                 d = n.dot(n2)
@@ -434,5 +449,7 @@ if __name__ == "__main__":
     p.add_argument("--tol", type=float, default=0.002, help="contact tolerance for detached parts (m)")
     p.add_argument("--no-modifiers", action="store_true")
     p.add_argument("--max-tris", type=int, default=300000)
+    p.add_argument("--uv-sample", type=int, default=10000,
+                   help="rasterize at most this many faces for UV overlap (0 = every face)")
     p.add_argument("--no-uv", dest="uv", action="store_false")
     bx.cli(run, p)

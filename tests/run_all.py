@@ -3,6 +3,7 @@
 Usage: blender -b --factory-startup --python-exit-code 1 -P tests/run_all.py -- [name-filter]
        (or: python tools/run_tests.py [name-filter])
 """
+import atexit
 import importlib.util
 import os
 import pathlib
@@ -33,7 +34,9 @@ def fresh():
     bpy.ops.wm.read_factory_settings(use_empty=True)
 
 
-TMP = pathlib.Path(tempfile.mkdtemp(prefix="bas_tests_"))
+TMP_DIR = tempfile.TemporaryDirectory(prefix="bas_tests_")
+TMP = pathlib.Path(TMP_DIR.name)
+atexit.register(TMP_DIR.cleanup)
 
 
 class Skip(Exception):

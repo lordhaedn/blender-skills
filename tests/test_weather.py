@@ -1,5 +1,6 @@
 import bpy
 import fixtures as fx
+import numpy as np
 from run_all import skill_module
 
 
@@ -68,6 +69,14 @@ def test_snow_geometry_and_vertex_mask():
     eo.to_mesh_clear()
     assert faces > faces0 and top > 1.0 + 0.02, (faces, top)  # shell sits above the sphere top
     assert ball.data.color_attributes.active_color_name == "ENV_Weather"
+    attr = ball.data.color_attributes["ENV_Weather"]
+    buf = np.empty(len(ball.data.vertices) * 4, np.float32)
+    attr.data.foreach_get("color", buf)
+    assert buf.size == len(ball.data.vertices) * 4
+    assert buf.min() >= 0.0 and buf.max() <= 1.0, (buf.min(), buf.max())
+    green = buf.reshape(-1, 4)[:, 1]
+    nz = np.array([vn.vector.z for vn in ball.data.vertex_normals])
+    assert green[int(np.argmax(nz))] > green[int(np.argmin(nz))]
     sw.run(objects=["Ball"], remove=True)
     assert not ball.modifiers and "ENV_Weather" not in ball.data.color_attributes
 

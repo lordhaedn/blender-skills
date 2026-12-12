@@ -15,7 +15,7 @@ bpy.ops.blmcp.server_start()
 
 - Default endpoint `localhost:9876`. Override with `BLENDER_MCP_HOST`, `BLENDER_MCP_PORT` and `BLENDER_MCP_TIMEOUT` (seconds, default 300).
 
-The headless fallback is unchanged: it finds Blender through `BLENDER_EXE`, `PATH` or standard install directories.
+The headless fallback is unchanged: it finds Blender through `BLENDER_EXE`, `PATH` or standard install directories. Its process deadline is `BLENDER_TIMEOUT` (seconds, default 300; `0` disables it). The host test and smoke commands use `BAS_TEST_TIMEOUT` (default 1800) and `BAS_SMOKE_TIMEOUT` (default 900).
 
 ## Wire protocol
 

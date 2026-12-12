@@ -63,12 +63,14 @@ def check_interface(d, errs):
             values[key] = json.loads(match[1]) if match else None
         except ValueError:
             values[key] = None
-        if not isinstance(values[key], str) or not values[key].strip():
+        value = values[key]
+        if not isinstance(value, str) or not value.strip():
             errs.append(f"{d.name}: expected a quoted interface.{key}")
             return
-    if not 25 <= len(values["short_description"]) <= 64:
+    short, default = values["short_description"], values["default_prompt"]
+    if isinstance(short, str) and not 25 <= len(short) <= 64:
         errs.append(f"{d.name}: short_description must have 25–64 characters")
-    if f"${d.name}" not in values["default_prompt"].split():
+    if isinstance(default, str) and f"${d.name}" not in default.split():
         errs.append(f"{d.name}: default_prompt must invoke this skill by name")
 
 
@@ -96,6 +98,32 @@ def check_catalog(skills, errs):
     if codex["version"] != claude["version"]:
         errs.append("codex and claude versions differ")
     version = codex["version"]
+    descriptions = []
+    for path in (".claude-plugin/plugin.json", ".codex-plugin/plugin.json",
+                 ".claude-plugin/marketplace.json", ".agents/plugins/marketplace.json"):
+        file = ROOT / path
+        if not file.is_file():
+            errs.append(f"{path}: missing manifest")
+            continue
+        data = json.loads(file.read_text("utf-8"))
+        if isinstance(data.get("description"), str):
+            descriptions.append((path, data["description"]))
+        for plugin in data.get("plugins") or []:
+            desc = plugin.get("description") if isinstance(plugin, dict) else None
+            if isinstance(desc, str):
+                descriptions.append((path, desc))
+    for path, desc in descriptions:
+        if re.search(r"\b\d+ (?:Blender )?skills\b", desc) and not re.search(
+                rf"\b{len(skills)} (?:Blender )?skills\b", desc):
+            errs.append(f"{path}: skill count is stale")
+        if re.search(r"\b\d+ headless tools\b", desc) and not re.search(
+                rf"\b{len(tools)} headless tools\b", desc):
+            errs.append(f"{path}: headless tool count is stale")
+    readme_version = re.search(r"Blender Agent Skills (\d+\.\d+\.\d+)", docs["README.md"])
+    if readme_version is None:
+        errs.append("README.md: missing 'Blender Agent Skills X.Y.Z' version string")
+    elif readme_version.group(1) != version:
+        errs.append("README.md: version is stale")
     for d in skills:
         entry = d / "SKILL.md"
         if entry.is_file():

@@ -19,6 +19,15 @@ def test_uv_pack_and_texel_density_set():
     assert not s["after"]["fits_0_1"]
 
 
+def test_collapsed_ratio_detects_zero_area_uvs():
+    ob = fx.cube("FlatUV")
+    lay = ob.data.uv_layers.new(name="UVMap")
+    for item in lay.data:
+        item.uv = (0.5, 0.5)
+    up = skill_module("blender-retopology-uv", "uv_pack")
+    assert up._collapsed_ratio(ob) == 1.0
+
+
 def test_uv_pack_warns_without_seams():
     fx.cube("SM_Bare", size=1)
     up = skill_module("blender-retopology-uv", "uv_pack")

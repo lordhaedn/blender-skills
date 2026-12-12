@@ -6,18 +6,36 @@ Requires a host Python, Blender and the platform installer (Bash or PowerShell).
 """
 import json
 import os
-from pathlib import Path
 import shutil
 import struct
 import subprocess
 import sys
 import tempfile
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "skills" / "blender-core" / "scripts"))
+from run_in_blender import parse_timeout  # noqa: E402
+
+DEFAULT_SMOKE_TIMEOUT = 900.0
+
+
+def smoke_timeout():
+    """Smoke-test command deadline in seconds from BAS_SMOKE_TIMEOUT."""
+    try:
+        return parse_timeout("BAS_SMOKE_TIMEOUT", DEFAULT_SMOKE_TIMEOUT)
+    except ValueError as exc:
+        raise RuntimeError(str(exc)) from None
 
 
 def command(args, cwd, expected=0):
-    p = subprocess.run(args, cwd=cwd, text=True, capture_output=True, encoding="utf-8", errors="replace")
+    timeout = smoke_timeout()
+    try:
+        p = subprocess.run(args, cwd=cwd, text=True, capture_output=True, encoding="utf-8",
+                           errors="replace", timeout=timeout)
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError(f"{args} timed out after {timeout:g}s\n"
+                           f"{(exc.stdout or '')[-3000:]}\n{(exc.stderr or '')[-1500:]}") from exc
     if p.returncode != expected:
         raise RuntimeError(f"{args} returned {p.returncode} (expected {expected})\n{p.stdout[-3000:]}\n{p.stderr[-1500:]}")
     return p.stdout

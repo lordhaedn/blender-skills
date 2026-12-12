@@ -18,6 +18,7 @@ import os
 import sys
 
 import bpy
+import numpy as np
 from mathutils import Vector, geometry
 
 sys.path.insert(0, os.path.dirname(__file__))
@@ -202,16 +203,29 @@ def run(target=None, collection=None, density=0.1, min_distance=1.0, max_slope=3
         me = surf.to_mesh()
         me.calc_loop_triangles()
         cn = me.corner_normals
-        by_poly = {}
-        for t in me.loop_triangles:
-            by_poly.setdefault(t.polygon_index, []).append(t)
+        loop_total = np.empty(len(me.polygons), np.int32)
+        me.polygons.foreach_get("loop_total", loop_total)
+        counts = np.maximum(loop_total - 2, 0)  # Blender's per-polygon fan triangulation
+        starts = np.concatenate(([0], np.cumsum(counts)[:-1])).astype(np.int64)
         tinv = tgt.matrix_world.inverted()
-        worst, zs = 0.0, []
+        hits = []
         for mw, _src in inst[::math.ceil(len(inst) / 500)]:
             p = tinv @ mw.translation
             ok, loc, _n, fi = surf.closest_point_on_mesh(p)
-            if not ok:
-                continue
+            if ok:
+                hits.append((p, fi, loc))
+        by_poly = {}
+        for _p, fi, _loc in hits:
+            if fi not in by_poly:
+                lo = int(starts[fi])
+                by_poly[fi] = list(me.loop_triangles[lo:lo + int(counts[fi])])
+        if any(t.polygon_index != fi for fi, tris in by_poly.items() for t in tris):
+            # 5.2 fallback: loop triangles were not contiguous per polygon
+            by_poly = {}
+            for t in me.loop_triangles:
+                by_poly.setdefault(t.polygon_index, []).append(t)
+        worst, zs = 0.0, []
+        for p, fi, loc in hits:
             best = None
             for t in by_poly.get(fi, []):
                 a, b, c = (me.vertices[v].co for v in t.vertices)
@@ -225,7 +239,9 @@ def run(target=None, collection=None, density=0.1, min_distance=1.0, max_slope=3
             worst = max(worst, math.degrees(math.acos(max(-1.0, min(1.0, n.z)))))
             zs.append(p.z * unit)
         me.transform(surf.matrix_world)
-        area = sum(pl.area for pl in me.polygons) * unit**2
+        areas = np.empty(len(me.polygons), np.float64)
+        me.polygons.foreach_get("area", areas)
+        area = float(areas.sum()) * unit**2
         surf.to_mesh_clear()
         res["samples"] = len(zs)
         res["slope_max_deg"] = round(worst, 2) if zs else None

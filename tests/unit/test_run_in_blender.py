@@ -2,10 +2,11 @@ import importlib.util
 import io
 import json
 import os
-from pathlib import Path
 import tempfile
+import threading
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
 from unittest import mock
 
 MODULE_PATH = os.path.join(
@@ -18,6 +19,7 @@ MODULE_PATH = os.path.join(
     "run_in_blender.py",
 )
 spec = importlib.util.spec_from_file_location("run_in_blender", MODULE_PATH)
+assert spec is not None and spec.loader is not None
 run_in_blender = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(run_in_blender)
 
@@ -233,6 +235,51 @@ class RunnerCliTests(unittest.TestCase):
             status = run_in_blender._forward(process, mock.Mock(expr=None, require_pass=True))
         self.assertEqual(status, 1)
         self.assertEqual(len(stdout.getvalue().splitlines()), 3)
+
+    def test_cli_timeout_kills_the_process_and_reports(self):
+        release = threading.Event()
+
+        class BlockingStdout:
+            def __init__(self):
+                self.first = True
+
+            def __iter__(self):
+                return self
+
+            def __next__(self):
+                if self.first:
+                    self.first = False
+                    return "Blender banner\n"
+                release.wait(5)
+                raise StopIteration
+
+        process = mock.Mock(stdout=BlockingStdout())
+        process.wait.return_value = 0
+        try:
+            with mock.patch.dict(os.environ, {"BLENDER_TIMEOUT": "0.1"}), \
+                 redirect_stdout(io.StringIO()) as stdout:
+                status = run_in_blender._forward(
+                    process, mock.Mock(expr=None, require_pass=False), {"backend": "cli"})
+        finally:
+            release.set()
+        self.assertEqual(status, 1)
+        process.kill.assert_called_once()
+        rows = [json.loads(line) for line in stdout.getvalue().splitlines()]
+        self.assertFalse(rows[-1]["ok"])
+        self.assertIn("timed out", rows[-1]["error"])
+        self.assertEqual(rows[-1]["backend"], "cli")
+
+    def test_expr_free_text_output_is_bounded(self):
+        def lines():
+            for i in range(1500):
+                yield f"line {i}\n"
+
+        process = mock.Mock(stdout=lines())
+        process.wait.return_value = 0
+        with redirect_stdout(io.StringIO()) as stdout:
+            status = run_in_blender._forward(process, mock.Mock(expr="print(1)", require_pass=False))
+        self.assertEqual(status, 0)
+        self.assertEqual(len(stdout.getvalue().splitlines()), 1000)
 
 
 

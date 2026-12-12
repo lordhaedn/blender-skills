@@ -36,18 +36,33 @@ def _pivot_target(lo, hi, pivot):
 
 def _texel_density(ob, texture):
     me = ob.data
-    if not me.uv_layers:
+    uv_layer = me.uv_layers.active
+    if uv_layer is None:
         return None
     me.calc_loop_triangles()
-    uv = me.uv_layers.active.uv
-    mw = ob.matrix_world
-    a3 = a2 = 0.0
-    for t in me.loop_triangles:
-        p = [mw @ me.vertices[v].co for v in t.vertices]
-        q = [Vector((*uv[li].vector, 0)) for li in t.loops]
-        a3 += (p[1] - p[0]).cross(p[2] - p[0]).length / 2
-        a2 += (q[1] - q[0]).cross(q[2] - q[0]).length / 2
-    return math.sqrt(a2 / a3) * texture / bpy.context.scene.unit_settings.scale_length if a3 > 0 and a2 > 0 else None
+    n_tri = len(me.loop_triangles)
+    if not n_tri:
+        return None
+    tri_v = np.empty(n_tri * 3, np.int32)
+    me.loop_triangles.foreach_get("vertices", tri_v)
+    tri_v = tri_v.reshape(-1, 3)
+    tri_l = np.empty(n_tri * 3, np.int32)
+    me.loop_triangles.foreach_get("loops", tri_l)
+    tri_l = tri_l.reshape(-1, 3)
+    co = np.empty(len(me.vertices) * 3, np.float64)
+    me.vertices.foreach_get("co", co)
+    co = co.reshape(-1, 3)
+    uv = np.empty(len(me.loops) * 2, np.float64)
+    uv_layer.data.foreach_get("uv", uv)
+    uv = uv.reshape(-1, 2)
+    mw = np.asarray(ob.matrix_world, dtype=np.float64)
+    p = co[tri_v] @ mw[:3, :3].T + mw[:3, 3]
+    a3 = float(np.linalg.norm(np.cross(p[:, 1] - p[:, 0], p[:, 2] - p[:, 0]), axis=1).sum()) / 2
+    q = np.zeros((n_tri, 3, 3), np.float64)
+    q[:, :, :2] = uv[tri_l]
+    a2 = float(np.linalg.norm(np.cross(q[:, 1] - q[:, 0], q[:, 2] - q[:, 0]), axis=1).sum()) / 2
+    return (math.sqrt(a2 / a3) * texture / bpy.context.scene.unit_settings.scale_length
+            if a3 > 0 and a2 > 0 else None)
 
 
 def _fix(ob, pivot):

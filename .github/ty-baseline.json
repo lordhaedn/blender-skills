@@ -1,0 +1,401 @@
+{
+  "version": 0,
+  "files": {
+    "skills/blender-addon-development/scripts/check_addon.py": [
+      {
+        "rule": "import-not-found",
+        "startColumn": 7,
+        "endColumn": 14,
+        "lineCount": 1
+      },
+      {
+        "rule": "invalid-argument-type",
+        "startColumn": 46,
+        "endColumn": 50,
+        "lineCount": 1
+      },
+      {
+        "rule": "missing-union-attribute",
+        "startColumn": 8,
+        "endColumn": 19,
+        "lineCount": 1
+      },
+      {
+        "rule": "missing-union-attribute",
+        "startColumn": 8,
+        "endColumn": 31,
+        "lineCount": 1
+      }
+    ],
+    "skills/blender-clothing/scripts/garment.py": [
+      {
+        "rule": "unsupported-operator",
+        "startColumn": 17,
+        "endColumn": 26,
+        "lineCount": 1
+      }
+    ],
+    "skills/blender-export-pipelines/scripts/export_asset.py": [
+      {
+        "rule": "invalid-assignment",
+        "startColumn": 20,
+        "endColumn": 33,
+        "lineCount": 1
+      }
+    ],
+    "skills/blender-game-optimization/scripts/make_lods.py": [
+      {
+        "rule": "not-subscriptable",
+        "startColumn": 42,
+        "endColumn": 55,
+        "lineCount": 1
+      }
+    ],
+    "skills/blender-game-optimization/scripts/mesh_stats.py": [
+      {
+        "rule": "unsupported-operator",
+        "startColumn": 11,
+        "endColumn": 27,
+        "lineCount": 1
+      },
+      {
+        "rule": "unsupported-operator",
+        "startColumn": 11,
+        "endColumn": 37,
+        "lineCount": 1
+      }
+    ],
+    "skills/blender-geometry-nodes/scripts/gn_builder.py": [
+      {
+        "rule": "missing-union-attribute",
+        "startColumn": 12,
+        "endColumn": 28,
+        "lineCount": 1
+      },
+      {
+        "rule": "invalid-assignment",
+        "startColumn": 12,
+        "endColumn": 31,
+        "lineCount": 1
+      }
+    ],
+    "skills/blender-hair-grooming/scripts/groom.py": [
+      {
+        "rule": "invalid-argument-type",
+        "startColumn": 45,
+        "endColumn": 51,
+        "lineCount": 1
+      }
+    ],
+    "skills/blender-pipeline-automation/scripts/batch_process.py": [
+      {
+        "rule": "invalid-argument-type",
+        "startColumn": 42,
+        "endColumn": 46,
+        "lineCount": 1
+      },
+      {
+        "rule": "missing-union-attribute",
+        "startColumn": 4,
+        "endColumn": 15,
+        "lineCount": 1
+      },
+      {
+        "rule": "missing-union-attribute",
+        "startColumn": 4,
+        "endColumn": 27,
+        "lineCount": 1
+      },
+      {
+        "rule": "missing-union-attribute",
+        "startColumn": 41,
+        "endColumn": 48,
+        "lineCount": 1
+      },
+      {
+        "rule": "missing-union-attribute",
+        "startColumn": 41,
+        "endColumn": 48,
+        "lineCount": 1
+      },
+      {
+        "rule": "invalid-argument-type",
+        "startColumn": 32,
+        "endColumn": 39,
+        "lineCount": 1
+      }
+    ],
+    "skills/blender-rendering/scripts/render_batch.py": [
+      {
+        "rule": "missing-union-attribute",
+        "startColumn": 24,
+        "endColumn": 42,
+        "lineCount": 1
+      },
+      {
+        "rule": "missing-union-attribute",
+        "startColumn": 24,
+        "endColumn": 41,
+        "lineCount": 1
+      }
+    ],
+    "skills/blender-retopology-uv/scripts/texel_density.py": [
+      {
+        "rule": "invalid-assignment",
+        "startColumn": 12,
+        "endColumn": 78,
+        "lineCount": 1
+      },
+      {
+        "rule": "invalid-assignment",
+        "startColumn": 16,
+        "endColumn": 36,
+        "lineCount": 1
+      },
+      {
+        "rule": "invalid-assignment",
+        "startColumn": 16,
+        "endColumn": 36,
+        "lineCount": 1
+      },
+      {
+        "rule": "missing-union-attribute",
+        "startColumn": 40,
+        "endColumn": 64,
+        "lineCount": 1
+      },
+      {
+        "rule": "unsupported-operator",
+        "startColumn": 21,
+        "endColumn": 42,
+        "lineCount": 1
+      }
+    ],
+    "skills/blender-simulation/scripts/sim_setup.py": [
+      {
+        "rule": "missing-union-attribute",
+        "startColumn": 49,
+        "endColumn": 75,
+        "lineCount": 1
+      },
+      {
+        "rule": "invalid-argument-type",
+        "startColumn": 20,
+        "endColumn": 21,
+        "lineCount": 1
+      },
+      {
+        "rule": "not-subscriptable",
+        "startColumn": 20,
+        "endColumn": 29,
+        "lineCount": 1
+      },
+      {
+        "rule": "invalid-argument-type",
+        "startColumn": 22,
+        "endColumn": 42,
+        "lineCount": 1
+      }
+    ],
+    "skills/blender-time-of-day/scripts/scene_mood.py": [
+      {
+        "rule": "unsupported-operator",
+        "startColumn": 44,
+        "endColumn": 67,
+        "lineCount": 1
+      },
+      {
+        "rule": "unsupported-operator",
+        "startColumn": 72,
+        "endColumn": 91,
+        "lineCount": 1
+      },
+      {
+        "rule": "invalid-argument-type",
+        "startColumn": 21,
+        "endColumn": 26,
+        "lineCount": 1
+      },
+      {
+        "rule": "unsupported-operator",
+        "startColumn": 38,
+        "endColumn": 58,
+        "lineCount": 1
+      },
+      {
+        "rule": "unsupported-operator",
+        "startColumn": 42,
+        "endColumn": 62,
+        "lineCount": 1
+      },
+      {
+        "rule": "no-matching-overload",
+        "startColumn": 67,
+        "endColumn": 89,
+        "lineCount": 1
+      },
+      {
+        "rule": "unsupported-operator",
+        "startColumn": 21,
+        "endColumn": 39,
+        "lineCount": 1
+      },
+      {
+        "rule": "unsupported-operator",
+        "startColumn": 36,
+        "endColumn": 53,
+        "lineCount": 1
+      },
+      {
+        "rule": "unsupported-operator",
+        "startColumn": 33,
+        "endColumn": 59,
+        "lineCount": 1
+      },
+      {
+        "rule": "unsupported-operator",
+        "startColumn": 49,
+        "endColumn": 66,
+        "lineCount": 1
+      },
+      {
+        "rule": "unsupported-operator",
+        "startColumn": 7,
+        "endColumn": 24,
+        "lineCount": 1
+      },
+      {
+        "rule": "invalid-argument-type",
+        "startColumn": 66,
+        "endColumn": 80,
+        "lineCount": 1
+      },
+      {
+        "rule": "unsupported-operator",
+        "startColumn": 19,
+        "endColumn": 44,
+        "lineCount": 1
+      },
+      {
+        "rule": "invalid-argument-type",
+        "startColumn": 41,
+        "endColumn": 48,
+        "lineCount": 1
+      },
+      {
+        "rule": "unsupported-operator",
+        "startColumn": 19,
+        "endColumn": 44,
+        "lineCount": 1
+      },
+      {
+        "rule": "unsupported-operator",
+        "startColumn": 71,
+        "endColumn": 95,
+        "lineCount": 1
+      }
+    ],
+    "skills/blender-weather-fx/scripts/precipitation.py": [
+      {
+        "rule": "not-subscriptable",
+        "startColumn": 47,
+        "endColumn": 84,
+        "lineCount": 1
+      },
+      {
+        "rule": "not-subscriptable",
+        "startColumn": 47,
+        "endColumn": 84,
+        "lineCount": 1
+      },
+      {
+        "rule": "unsupported-operator",
+        "startColumn": 12,
+        "endColumn": 97,
+        "lineCount": 1
+      },
+      {
+        "rule": "invalid-argument-type",
+        "startColumn": 34,
+        "endColumn": 46,
+        "lineCount": 1
+      }
+    ],
+    "tests/run_all.py": [
+      {
+        "rule": "invalid-argument-type",
+        "startColumn": 42,
+        "endColumn": 46,
+        "lineCount": 1
+      },
+      {
+        "rule": "missing-union-attribute",
+        "startColumn": 4,
+        "endColumn": 15,
+        "lineCount": 1
+      },
+      {
+        "rule": "missing-union-attribute",
+        "startColumn": 4,
+        "endColumn": 27,
+        "lineCount": 1
+      },
+      {
+        "rule": "invalid-argument-type",
+        "startColumn": 46,
+        "endColumn": 50,
+        "lineCount": 1
+      },
+      {
+        "rule": "missing-union-attribute",
+        "startColumn": 8,
+        "endColumn": 19,
+        "lineCount": 1
+      },
+      {
+        "rule": "missing-union-attribute",
+        "startColumn": 8,
+        "endColumn": 31,
+        "lineCount": 1
+      }
+    ],
+    "tests/test_addon.py": [
+      {
+        "rule": "import-not-found",
+        "startColumn": 11,
+        "endColumn": 18,
+        "lineCount": 1
+      }
+    ],
+    "tests/test_animation.py": [
+      {
+        "rule": "missing-attribute",
+        "startColumn": 15,
+        "endColumn": 31,
+        "lineCount": 1
+      }
+    ],
+    "tests/test_core.py": [
+      {
+        "rule": "missing-union-attribute",
+        "startColumn": 22,
+        "endColumn": 70,
+        "lineCount": 1
+      }
+    ],
+    "tests/test_preservation.py": [
+      {
+        "rule": "missing-attribute",
+        "startColumn": 11,
+        "endColumn": 20,
+        "lineCount": 1
+      },
+      {
+        "rule": "missing-attribute",
+        "startColumn": 24,
+        "endColumn": 33,
+        "lineCount": 1
+      }
+    ]
+  }
+}

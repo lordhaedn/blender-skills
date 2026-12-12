@@ -110,6 +110,25 @@ def test_stacked_uvs_are_overlap_and_stay_cheap():
     assert time.time() - t < 60, time.time() - t
 
 
+def test_all_zero_uvs_report_zero_area_and_still_run():
+    ob = fx.cube("ZeroUV")
+    lay = ob.data.uv_layers.new(name="UVMap")
+    for item in lay.data:
+        item.uv = (0.0, 0.0)
+    r = _qa().run(objects=["ZeroUV"], max_tris=1)
+    assert r["ok"], r
+    assert r["objects"]["ZeroUV"]["uv_zero_area_faces"] == len(ob.data.polygons), r
+
+
+def test_uv_oob_percentage_counts_loops_not_components():
+    ob = fx.plane("OOB")
+    lay = ob.data.uv_layers.new(name="UVMap")
+    for item in lay.data:
+        item.uv = (2.0, 2.0)
+    m = _qa().run(objects=["OOB"], max_tris=1)["objects"]["OOB"]
+    assert m["uv_oob_pct"] == 100.0, m
+
+
 def test_roblox_profile_flags_open_mesh_and_ngons():
     p = fx.plane("Flat")
     r = _qa().run(objects=["Flat"], profile="roblox", uv=False)
@@ -178,6 +197,23 @@ def test_material_and_texture_delivery_checks():
     ob.data.materials[1] = None
     r = qa.run(objects=["Crate"])
     assert any("empty/missing material slot" in e for e in r["errors"]), r["errors"]
+
+
+def test_duplicate_vertex_metric_counts_clusters():
+    def build(count):
+        def make(bm):
+            bmesh.ops.create_cube(bm, size=0.2)
+            for _ in range(count):
+                bm.verts.new((2, 0, 0))
+        return make
+
+    triples = fx.mesh_object("Triples", build(3))
+    pairs = fx.mesh_object("Pairs", build(2))
+    r = _qa().run(objects=["Triples"], uv=False, max_tris=1)
+    assert r["objects"]["Triples"]["duplicate_verts"] == 2, r["objects"]["Triples"]
+    r = _qa().run(objects=["Pairs"], uv=False, max_tris=1)
+    assert r["objects"]["Pairs"]["duplicate_verts"] == 1, r["objects"]["Pairs"]
+    assert triples and pairs
 
 
 def test_mirrored_object_is_not_inside_out_and_empty_mesh_is_flagged():

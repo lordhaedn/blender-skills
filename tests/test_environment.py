@@ -60,6 +60,7 @@ def test_scatter_respects_slope_height_and_realize():
     pts = json.load(open(r["points_file"]))["instances"]
     assert len(pts) == r["instances"] and all(len(p["rotation_quat_wxyz"]) == 4 for p in pts)
     assert r["instances"] > 30 and set(r["by_source"]) == {"Tree0", "Tree1"}, r
+    assert r["samples"] > 0, r
     assert r["slope_max_deg"] <= 20.05 and r["height_range"][1] <= 18.0, r
     assert bpy.context.view_layer.layer_collection.children["Trees"].exclude  # sources hidden at the origin
     r2 = sc.run(target="Terrain", collection="Trees", density=0.05, min_distance=3, max_slope=20, height_max=18,
@@ -93,6 +94,15 @@ def test_kit_check_flags_and_fixes():
     assert np.allclose(wall.scale, 1, atol=1e-5) and math.isclose(wall.dimensions.x, 4, abs_tol=1e-4), (
         tuple(wall.scale), tuple(wall.dimensions))
     assert np.allclose(wall.location, (-1.7, 0.0, 0.0), atol=1e-4)  # geometry stayed, origin moved to its min corner
+
+
+def test_kit_check_texel_density_vectorized_matches_unit_plane():
+    ob = fx.plane("TD_Plane", size=1)
+    lay = ob.data.uv_layers.new(name="UVMap")
+    for i, co in enumerate(((0, 0), (1, 0), (1, 1), (0, 1))):
+        lay.data[i].uv = co
+    kc = skill_module("blender-environment-kits", "kit_check")
+    assert abs(kc._texel_density(ob, 1024) - 1024) < 0.5, kc._texel_density(ob, 1024)
 
 
 def test_terrain_preserves_existing_mesh_and_separates_scatter_collections():

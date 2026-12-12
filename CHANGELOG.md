@@ -3,6 +3,10 @@
 ## [Unreleased]
 
 - Removed the standalone installer and its package metadata. Install from a checkout with the Bash or PowerShell installer.
+- Performance: vectorized texel density (`kit_check`), UV collapse detection (`uv_pack`) and the weather vertex mask (`surface_weather`); `scatter` now groups only sampled polygons; `qa_check` no longer allocates a set per triangle for z-fighting and rasterizes a bounded UV sample (`--uv-sample`, default 10000, `0` = every face). The duplicate-vertex metric now counts every extra vertex in a cluster. The UV area reduction is shared through `_bpyx.uv_area2`, and `uv_oob_pct` remains a per-loop percentage. Measured on Blender 5.3.1: texel density on 180k triangles 0.56 s → 0.09 s (6.1x), collapsed-UV ratio on 90k polygons 0.19 s → 0.04 s (4.4x), 251k-vertex weather mask 0.24 s → 0.05 s (4.9x).
+- Robustness: headless runs have a deadline (`BLENDER_TIMEOUT`, default 300 s, `0` disables) and report a clear JSON timeout instead of hanging; `BAS_TEST_TIMEOUT` (default 1800) and `BAS_SMOKE_TIMEOUT` (default 900) guard the host test and smoke commands. `--expr` free-text capture is bounded. Test runs clean up their temporary directory.
+- Tooling: added `ruff` and `ty` gates with a `pyproject.toml`, a strict host type check and a generated `.github/ty-baseline.json` regression baseline. CI pins `uvx` versions, resolves the Blender checksum per version for cache keys, and uses `python` throughout.
+- Documentation: README, AGENTS, the core and asset-QA skill guides, and the live MCP reference document the new options, environment variables and baseline refresh command.
 
 ## [2.1.0] - 2026-12-12
 

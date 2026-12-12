@@ -94,7 +94,8 @@ def main():
     descs = {}
     for md in sorted((ROOT / "skills").glob("*/SKILL.md")):
         m = re.search(r"^description: (.*)$", md.read_text("utf-8"), re.M)
-        descs[md.parent.name] = set(toks(m.group(1)) + toks(md.parent.name))
+        desc = m.group(1) if m else ""
+        descs[md.parent.name] = set(toks(desc) + toks(md.parent.name))
     n = len(descs)
     idf = {}
     for d in descs.values():

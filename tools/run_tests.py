@@ -10,18 +10,34 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "skills" / "blender-core" / "scripts"))
-from run_in_blender import find_blender, to_windows_path  # noqa: E402
+from run_in_blender import find_blender, parse_timeout, to_windows_path  # noqa: E402
+
+DEFAULT_TEST_TIMEOUT = 1800.0
+
+
+def test_timeout():
+    """Test deadline in seconds from BAS_TEST_TIMEOUT."""
+    return parse_timeout("BAS_TEST_TIMEOUT", DEFAULT_TEST_TIMEOUT)
 
 
 def main():
     argv = sys.argv[1:]
+    try:
+        timeout = test_timeout()
+    except ValueError as exc:
+        print(exc)
+        return 2
     if "--live" in argv:
         argv = [arg for arg in argv if arg != "--live"]
         cmd = [sys.executable, "-m", "unittest", "discover", "-s", str(ROOT / "tests"),
                "-p", "test_live_bridge.py", "-v"]
         if argv:
             cmd += ["-k", argv[0]]
-        return subprocess.run(cmd, cwd=str(ROOT)).returncode
+        try:
+            return subprocess.run(cmd, cwd=str(ROOT), timeout=timeout).returncode
+        except subprocess.TimeoutExpired:
+            print(f"Live test run timed out after {timeout:g}s")
+            return 1
     exe = find_blender()
     if not exe:
         print("Blender not found; set BLENDER_EXE")
@@ -29,7 +45,15 @@ def main():
     script = str(ROOT / "tests" / "run_all.py")
     cmd = [exe, "-b", "--factory-startup", "--python-exit-code", "1",
            "-P", to_windows_path(script, exe, force_absolute=True), "--", *sys.argv[1:]]
-    p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    try:
+        p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                           timeout=timeout)
+    except subprocess.TimeoutExpired as exc:
+        print(f"Blender tests timed out after {timeout:g}s")
+        for stream in (exc.stdout, exc.stderr):
+            if stream:
+                print(stream[-3000:])
+        return 1
     out = p.stdout.splitlines()
     start = next((i for i, ln in enumerate(out) if ln.startswith(("TESTING", "PASS", "FAIL", "SKIP"))), len(out))
     keep = ("TESTING", "PASS", "FAIL", "SKIP", "Traceback", "  ", "AssertionError", "KeyError", "ValueError", "RuntimeError")

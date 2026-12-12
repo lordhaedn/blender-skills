@@ -23,16 +23,20 @@ required live session missing, 3 --require-pass was requested and the last resul
 did not have pass=true.
 """
 import argparse
-from collections import deque
 import glob
 import json
+import math
 import os
-from pathlib import Path
 import platform
+import queue
 import re
 import shutil
 import subprocess
 import sys
+import threading
+import time
+from collections import deque
+from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import mcp_live  # noqa: E402
@@ -40,6 +44,27 @@ import mcp_live  # noqa: E402
 MARK = "@@JSON@@"
 HEADLESS_ONLY = {"batch_process", "check_export"}
 LIVE_ONLY = {"track_camera"}
+DEFAULT_CLI_TIMEOUT = 300.0
+
+
+def parse_timeout(env_name, default, allow_zero=False):
+    """Read a deadline in seconds from an environment variable."""
+    raw = os.environ.get(env_name)
+    if raw is None or not raw.strip():
+        return default
+    try:
+        value = float(raw)
+    except ValueError:
+        raise ValueError(f"{env_name} must be a number of seconds, got {raw!r}") from None
+    if not math.isfinite(value) or value < 0 or (value == 0 and not allow_zero):
+        kind = "finite and non-negative" if allow_zero else "finite and positive"
+        raise ValueError(f"{env_name} must be {kind}, got {raw!r}")
+    return value
+
+
+def cli_timeout():
+    """CLI deadline in seconds from BLENDER_TIMEOUT (0 disables it)."""
+    return parse_timeout("BLENDER_TIMEOUT", DEFAULT_CLI_TIMEOUT, allow_zero=True)
 
 
 def catalog():
@@ -406,29 +431,65 @@ def main():
     if fallback:
         extra["fallback"] = fallback
     try:
+        timeout = cli_timeout()
+    except ValueError as exc:
+        print(json.dumps({"ok": False, "error": str(exc), "backend": "cli"}))
+        return 2
+    try:
         # Keep a bounded diagnostic tail and forward each completed record immediately.
         with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                               encoding="utf-8", errors="replace") as process:
-            return _forward(process, args, extra)
+            return _forward(process, args, extra, timeout)
     except OSError as exc:
         print(json.dumps({"ok": False, "error": f"Blender process error: {exc}"}))
         return 2
 
 
-def _forward(process, args, extra=None):
+def _forward(process, args, extra=None, timeout=None):
+    if timeout is None:
+        timeout = cli_timeout()
     tail = deque(maxlen=15)
-    free_text = [] if args.expr is not None else None
+    free_text = deque(maxlen=1000) if args.expr is not None else None
     noise = ("Blender ", "Read prefs", "Read blend", "Blender quit", "Color management")
     last = None
     failed = False
     pending = None
-    for raw in process.stdout:
+    eof = object()
+    lines = queue.Queue()
+    ack = queue.Queue()
+
+    def reader():
+        try:
+            for raw in process.stdout:
+                lines.put(raw)
+                ack.get()
+        except (OSError, ValueError):
+            pass
+        finally:
+            lines.put(eof)
+
+    thread = threading.Thread(target=reader, name="blender-stdout", daemon=True)
+    thread.start()
+    deadline = None if timeout == 0 else time.monotonic() + timeout
+    timed_out = False
+    while True:
+        try:
+            remaining = None if deadline is None else deadline - time.monotonic()
+            if remaining is not None and remaining <= 0:
+                raise queue.Empty
+            raw = lines.get(timeout=remaining)
+        except queue.Empty:
+            timed_out = True
+            break
+        if raw is eof:
+            break
         line = raw.rstrip("\r\n")
         if not line.startswith(MARK):
             if line:
                 tail.append(line[-1000:])
                 if free_text is not None and not line.startswith(noise):
                     free_text.append(line)
+            ack.put(True)
             continue
         payload = line[len(MARK):]
         try:
@@ -447,9 +508,38 @@ def _forward(process, args, extra=None):
             if pending is not None:
                 print(pending, flush=True)
             pending = payload
+        ack.put(True)
+    if timed_out:
+        try:
+            process.kill()
+        except OSError:
+            pass
+        ack.put(True)  # release a reader blocked on the last handed-off line
+        try:
+            process.wait(timeout=2)
+        except subprocess.TimeoutExpired:
+            pass
+        thread.join(timeout=0.5)
+        try:
+            while True:  # collect complete lines the reader already handed off
+                raw = lines.get_nowait()
+                if raw is eof:
+                    break
+                line = raw.rstrip("\r\n")
+                if line:
+                    tail.append(line[-1000:])
+        except queue.Empty:
+            pass
+        error = {"ok": False, "error": f"Blender timed out after {timeout:g}s", "log_tail": list(tail)}
+        if extra:
+            error.update(extra)
+        print(json.dumps(error), flush=True)
+        return 1
     code = process.wait()
     if pending is not None:
-        last = dict(json.loads(pending), **extra)
+        last = json.loads(pending)
+        if extra:
+            last.update(extra)
         print(json.dumps(last, separators=(",", ":")), flush=True)
     if free_text is not None and last is None:
         print("\n".join(free_text))
