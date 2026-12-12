@@ -91,21 +91,22 @@ def check_catalog(skills, errs):
             if script.stem in tools:
                 errs.append(f"duplicate tool name: {script.stem}")
             tools[script.stem] = d.name
-    package, codex, claude = (json.loads((ROOT / path).read_text("utf-8")) for path in
-                              ("package.json", ".codex-plugin/plugin.json", ".claude-plugin/plugin.json"))
-    if len({m["version"] for m in (package, codex, claude)}) != 1:
-        errs.append("codex, claude and npm versions differ")
+    codex, claude = (json.loads((ROOT / path).read_text("utf-8")) for path in
+                     (".codex-plugin/plugin.json", ".claude-plugin/plugin.json"))
+    if codex["version"] != claude["version"]:
+        errs.append("codex and claude versions differ")
+    version = codex["version"]
     for d in skills:
         entry = d / "SKILL.md"
         if entry.is_file():
             header = entry.read_text("utf-8").split("\n---\n", 1)[0]
-            if f'  version: "{package["version"]}"' not in header.splitlines():
-                errs.append(f"{d.name}: metadata.version differs from package.json")
-    for name, description in (("package.json", package["description"]), ("README.md", docs["README.md"])):
-        if not re.search(rf"\b{len(skills)} (?:Blender )?skills\b", description):
-            errs.append(f"{name}: skill count is stale")
-        if not re.search(rf"\b{len(tools)} headless tools\b", description):
-            errs.append(f"{name}: headless tool count is stale")
+            if f'  version: "{version}"' not in header.splitlines():
+                errs.append(f"{d.name}: metadata.version differs from the plugin metadata")
+    readme = docs["README.md"]
+    if not re.search(rf"\b{len(skills)} (?:Blender )?skills\b", readme):
+        errs.append("README.md: skill count is stale")
+    if not re.search(rf"\b{len(tools)} headless tools\b", readme):
+        errs.append("README.md: headless tool count is stale")
     print(f"{len(tools)} unique headless tools")
 
 
