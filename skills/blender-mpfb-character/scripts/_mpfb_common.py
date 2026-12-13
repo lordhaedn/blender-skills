@@ -1,0 +1,294 @@
+"""Shared helpers for the MPFB character skill.
+
+All scripts run inside a live Blender session (through the Blender Lab MCP add-on)
+or a headless process started by ``run_in_blender.py``. Blender's Python has numpy
+but no PIL or scipy, so every image operation in this skill is numpy-only.
+
+Usage:
+  Import this helper from sibling scripts; it has no command line of its own.
+"""
+
+import importlib
+import json
+import os
+import traceback
+
+import bpy
+from mathutils import Vector
+
+
+def import_mpfb():
+    """Import the MPFB add-on, trying the Blender 4.2+ extension namespace first."""
+    errors = []
+    for module_name in ("bl_ext.blender_org.mpfb", "mpfb"):
+        try:
+            return importlib.import_module(module_name)
+        except Exception as exc:  # pragma: no cover - environment dependent
+            errors.append("%s: %r" % (module_name, exc))
+    raise ImportError("Could not import MPFB. Tried: " + "; ".join(errors))
+
+
+def get_services():
+    """Return the MPFB service classes and the add-on module."""
+    mpfb = import_mpfb()
+    services = importlib.import_module(mpfb.__name__ + ".services")
+    props = importlib.import_module(mpfb.__name__ + ".entities.objectproperties")
+    return {
+        "mpfb": mpfb,
+        "HumanService": services.HumanService,
+        "TargetService": services.TargetService,
+        "MeshService": services.MeshService,
+        "FaceService": services.FaceService,
+        "LocationService": services.LocationService,
+        "HumanObjectProperties": props.HumanObjectProperties,
+    }
+
+
+def is_human(obj, human_props=None):
+    if obj is None or obj.type != "MESH":
+        return False
+    if human_props is None:
+        human_props = get_services()["HumanObjectProperties"]
+    try:
+        return bool(
+            human_props.get_value("is_human_project", False, entity_reference=obj)
+        )
+    except Exception:
+        return False
+
+
+def get_human(payload=None, required=True):
+    """Resolve a human basemesh from a payload.
+
+    Accepts ``{"object": "Human"}``. Without a name, uses the active object when it
+    is an MPFB human, otherwise the only MPFB human in the file.
+    """
+    payload = payload or {}
+    services = get_services()
+    human_props = services["HumanObjectProperties"]
+    name = payload.get("object") or payload.get("name")
+    if name:
+        obj = bpy.data.objects.get(name)
+        if obj is None:
+            raise ValueError("No object named %r" % name)
+        if not is_human(obj, human_props):
+            raise ValueError("%r is not an MPFB human basemesh" % name)
+        return obj
+
+    active = bpy.context.view_layer.objects.active
+    if is_human(active, human_props):
+        return active
+
+    candidates = [
+        obj for obj in bpy.context.scene.objects if is_human(obj, human_props)
+    ]
+    if len(candidates) == 1:
+        return candidates[0]
+    if not candidates:
+        if required:
+            raise ValueError(
+                "No MPFB human found. Run generate_human first or pass object=<name>."
+            )
+        return None
+    raise ValueError(
+        "Several MPFB humans found (%s). Pass object=<name>."
+        % ", ".join(sorted(obj.name for obj in candidates))
+    )
+
+
+def mark_generated(obj, macro=None):
+    obj["mpfb_skill_generated"] = True
+    if macro is not None:
+        obj["mpfb_skill_macro"] = json.dumps(macro, sort_keys=True)
+
+
+def merge_macro_info(defaults, overrides):
+    """Merge and validate a partial macro dict (including nested ``race``)."""
+    macro = dict(defaults)
+    macro["race"] = dict(defaults.get("race", {}))
+    overrides = overrides or {}
+    for key, value in overrides.items():
+        if key == "race":
+            if not isinstance(value, dict):
+                raise ValueError("race override must be a dict")
+            for race_key, race_value in value.items():
+                if race_key not in macro["race"]:
+                    raise ValueError(
+                        "Unknown race %r. Valid: %s"
+                        % (race_key, ", ".join(sorted(macro["race"])))
+                    )
+                macro["race"][race_key] = float(race_value)
+        else:
+            if key not in macro:
+                raise ValueError(
+                    "Unknown macro %r. Valid: %s"
+                    % (key, ", ".join(k for k in sorted(macro) if k != "race"))
+                )
+            macro[key] = float(value)
+    for key, value in macro.items():
+        if key == "race":
+            for race_key, race_value in value.items():
+                if not -0.01 <= race_value <= 1.01:
+                    raise ValueError("race.%s must be in [0, 1]" % race_key)
+        elif not -0.01 <= value <= 1.01:
+            raise ValueError("%s must be in [0, 1]" % key)
+    return macro
+
+
+def _depsgraph():
+    bpy.context.view_layer.update()
+    return bpy.context.evaluated_depsgraph_get()
+
+
+def evaluated_bbox(obj, include_helpers=False):
+    """World-space bounding box of the evaluated (visible) mesh."""
+    states = []
+    if include_helpers:
+        for mod in obj.modifiers:
+            if mod.type == "MASK" and mod.show_viewport:
+                states.append((mod, mod.show_viewport))
+                mod.show_viewport = False
+    try:
+        depsgraph = _depsgraph()
+        evaluated = obj.evaluated_get(depsgraph)
+        mesh = evaluated.to_mesh()
+        world = evaluated.matrix_world
+        points = [world @ vertex.co for vertex in mesh.vertices]
+        evaluated.to_mesh_clear()
+    finally:
+        for mod, state in states:
+            mod.show_viewport = state
+        _depsgraph()
+
+    if not points:
+        raise ValueError("Human has no evaluated vertices")
+    minimum = Vector(
+        (
+            min(point.x for point in points),
+            min(point.y for point in points),
+            min(point.z for point in points),
+        )
+    )
+    maximum = Vector(
+        (
+            max(point.x for point in points),
+            max(point.y for point in points),
+            max(point.z for point in points),
+        )
+    )
+    return {
+        "min": minimum,
+        "max": maximum,
+        "center": (minimum + maximum) * 0.5,
+        "dimensions": maximum - minimum,
+    }
+
+
+def evaluated_vertex_coordinates(obj):
+    """Return evaluated world coordinates aligned with base-mesh vertex indices.
+
+    The MPFB helper MASK modifier removes vertices, so it is temporarily disabled.
+    Subdivision is also disabled because it changes topology. Armature and other
+    deform-only modifiers are left enabled.
+    """
+    states = []
+    for mod in obj.modifiers:
+        if mod.type in {"MASK", "SUBSURF"} and mod.show_viewport:
+            states.append((mod, mod.show_viewport))
+            mod.show_viewport = False
+    try:
+        depsgraph = _depsgraph()
+        evaluated = obj.evaluated_get(depsgraph)
+        mesh = evaluated.to_mesh()
+        world = evaluated.matrix_world
+        coordinates = [world @ vertex.co for vertex in mesh.vertices]
+        evaluated.to_mesh_clear()
+        return coordinates
+    finally:
+        for mod, state in states:
+            mod.show_viewport = state
+        _depsgraph()
+
+
+def target_stack_detail(obj):
+    """Return the non-macro shape keys (detail and expression targets)."""
+    services = get_services()
+    target_service = services["TargetService"]
+    stack = target_service.get_target_stack(obj)
+    detail = []
+    for entry in stack:
+        raw_name = entry["target"]
+        if raw_name.startswith("$md"):
+            continue
+        name = target_service.decode_shapekey_name(raw_name)
+        detail.append(
+            {
+                "target": name,
+                "shapekey": entry["target"],
+                "value": round(float(entry["value"]), 6),
+            }
+        )
+    return detail
+
+
+def object_stats(obj):
+    services = get_services()
+    bbox = evaluated_bbox(obj)
+    shape_keys = obj.data.shape_keys.key_blocks if obj.data.shape_keys else []
+    return {
+        "object": obj.name,
+        "vertices": len(obj.data.vertices),
+        "polygons": len(obj.data.polygons),
+        "shapekeys": len(shape_keys),
+        "bbox_min": [round(v, 5) for v in bbox["min"]],
+        "bbox_max": [round(v, 5) for v in bbox["max"]],
+        "dimensions": [round(v, 5) for v in bbox["dimensions"]],
+        "height": round(bbox["dimensions"].z, 5),
+        "macros": services["TargetService"].get_macro_info_dict_from_basemesh(obj),
+        "detail_targets": target_stack_detail(obj),
+    }
+
+
+def ensure_dir(path):
+    if not path:
+        raise ValueError("output path is required")
+    os.makedirs(path, exist_ok=True)
+    return os.path.abspath(path)
+
+
+def payload_dict(payload=None):
+    """Return a payload mapping from a dict or a JSON object string."""
+    if payload is None:
+        return {}
+    if isinstance(payload, dict):
+        return dict(payload)
+    if isinstance(payload, str):
+        return json.loads(payload) if payload.strip() else {}
+    raise TypeError("payload must be a dict or a JSON object string")
+
+
+def merge_payload(payload=None, **overrides):
+    """Overlay non-None keyword overrides (CLI flags) on a payload mapping."""
+    data = payload_dict(payload)
+    for key, value in overrides.items():
+        if value is not None:
+            data[key] = value
+    return data
+
+
+def json_value(value, name="value"):
+    """Parse a JSON command-line argument, leaving non-strings untouched."""
+    if not isinstance(value, str):
+        return value
+    try:
+        return json.loads(value)
+    except ValueError as exc:
+        raise ValueError("%s must be valid JSON: %s" % (name, exc)) from exc
+
+
+def error_result(exc):
+    return {
+        "ok": False,
+        "error": "%s: %s" % (type(exc).__name__, exc),
+        "traceback": traceback.format_exc(),
+    }
