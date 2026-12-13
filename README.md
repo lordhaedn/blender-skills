@@ -1,6 +1,6 @@
 <p align="center"><img src="assets/banner.png" width="420" alt="Blender Agent Skills"></p>
 
-<p align="center"><strong>Blender Agent Skills 2.1.0 · 33 skills · 51 headless tools</strong><br>Blender workflows for Codex, Claude Code, OpenCode, Gemini CLI, Copilot, and Cursor.</p>
+<p align="center"><strong>Blender Agent Skills v2plus · 33 skills · 51 headless tools</strong><br>Blender workflows for Codex, Claude Code, OpenCode, Gemini CLI, Copilot, and Cursor.</p>
 
 Give an agent a Blender scene and a measurable goal. It can inspect the scene, change a working copy, render evidence and check what survived export. Start with [blender-core](skills/blender-core/SKILL.md) and load the specialist for the next step.
 
@@ -14,14 +14,19 @@ When a live Blender answers the MCP socket, the runner sends the tool there, so 
 
 Install the MCP extension by Blender Lab from `projects.blender.org/lab/blender_mcp`, enable it, and leave the server on `localhost:9876`. Set `BLENDER_MCP_HOST`, `BLENDER_MCP_PORT` and `BLENDER_MCP_TIMEOUT` to change the endpoint. `batch_process` and `check_export` always stay headless because they replace the open file; `track_camera` always needs the live Clip Editor.
 
-## What's new in 2.0.0
+## What's new in v2plus
+
+v2plus is this fork's release line, diverging from upstream 2.0.0. Changes since the fork:
+
+- **Blender Lab MCP-first runner** — tools run inside a live Blender session and fall back to a headless CLI automatically; `--live` requires MCP and `--cli` forces a reproducible process.
+- **New [MPFB character](skills/blender-mpfb-character/SKILL.md) skill** — generate, tune and silhouette-match MPFB/MakeHuman humans with six headless tools (`env_check`, `generate_human`, `setup_cameras`, `render_views`, `targets`, `compare_silhouette`).
+- **Faster, leaner checks** — asset QA keeps geometry in NumPy arrays (peak RSS 1.28 GB → 0.92 GB on a 300k-triangle mesh), UV overlap on a stacked 90k-face layout drops 1.16 s → 0.08 s, texel density is 6.1x faster, UV collapse 4.4x and the weather mask 4.9x on 180k–251k element meshes.
+- **Checkout-only install** — the Node.js installer and npm packaging are gone; use the Bash or PowerShell installer from a clone.
 
 | Ask your agent to… | Skill | Evidence to expect |
 |---|---|---|
-| Reserve space for a headline across a moving shot | [Camera framing](skills/blender-camera-framing/SKILL.md) | The tightest frame at each edge, clipping and safe-area failures |
-| Add a background plate or grade a render | [Compositing](skills/blender-compositing/SKILL.md) | Effect order and a preview with the original stack preserved |
-| Inspect a Gaussian PLY or SPZ capture | [Gaussian splats](skills/blender-gaussian-splats/SKILL.md) | Point counts, attribute checks and a separately filtered copy |
-| Find where a rig bends incorrectly after export | [Interchange QA](skills/blender-interchange-qa/SKILL.md) | A clean re-import, clip ranges and the worst sampled deformation error |
+| Generate and match a human character to a reference | [MPFB character](skills/blender-mpfb-character/SKILL.md) | Seeded body and macro targets, fixed orthographic silhouette renders and a normalized IoU report |
+| Run a check inside an open scene | [Core](skills/blender-core/SKILL.md) | `backend: mcp` with no re-path, or a CLI fallback reason |
 
 Agents can discover installed commands with `--list`, query their JSON argument schemas and enforce checks with `--require-pass`. The [extension checker](skills/blender-addon-development/SKILL.md) also tests packaged add-ons through two registration cycles when requested.
 

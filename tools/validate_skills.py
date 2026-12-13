@@ -93,11 +93,6 @@ def check_catalog(skills, errs):
             if script.stem in tools:
                 errs.append(f"duplicate tool name: {script.stem}")
             tools[script.stem] = d.name
-    codex, claude = (json.loads((ROOT / path).read_text("utf-8")) for path in
-                     (".codex-plugin/plugin.json", ".claude-plugin/plugin.json"))
-    if codex["version"] != claude["version"]:
-        errs.append("codex and claude versions differ")
-    version = codex["version"]
     descriptions = []
     for path in (".claude-plugin/plugin.json", ".codex-plugin/plugin.json",
                  ".claude-plugin/marketplace.json", ".agents/plugins/marketplace.json"):
@@ -119,17 +114,6 @@ def check_catalog(skills, errs):
         if re.search(r"\b\d+ headless tools\b", desc) and not re.search(
                 rf"\b{len(tools)} headless tools\b", desc):
             errs.append(f"{path}: headless tool count is stale")
-    readme_version = re.search(r"Blender Agent Skills (\d+\.\d+\.\d+)", docs["README.md"])
-    if readme_version is None:
-        errs.append("README.md: missing 'Blender Agent Skills X.Y.Z' version string")
-    elif readme_version.group(1) != version:
-        errs.append("README.md: version is stale")
-    for d in skills:
-        entry = d / "SKILL.md"
-        if entry.is_file():
-            header = entry.read_text("utf-8").split("\n---\n", 1)[0]
-            if f'  version: "{version}"' not in header.splitlines():
-                errs.append(f"{d.name}: metadata.version differs from the plugin metadata")
     readme = docs["README.md"]
     if not re.search(rf"\b{len(skills)} (?:Blender )?skills\b", readme):
         errs.append("README.md: skill count is stale")

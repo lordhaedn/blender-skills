@@ -1,18 +1,14 @@
 # Changelog
 
-## [Unreleased]
+## [v2plus] - 2026-12-13
 
-- Added the `blender-mpfb-character` skill and six headless tools (`env_check`, `generate_human`, `setup_cameras`, `render_views`, `targets`, `compare_silhouette`) for MPFB/MakeHuman character generation, macro and detail-target tuning, fixed orthographic silhouette renders, reference segmentation and bounding-box-normalized IoU comparison. All tools follow the standard `run()` contract, support `--payload` and per-key flags, and appear in the runner catalog and core routing table.
-- `validate_skills.py` now treats every underscore-prefixed script as an internal helper, matching the runner catalog and `_bpyx` convention.
-- Removed the standalone installer and its package metadata. Install from a checkout with the Bash or PowerShell installer.
-- Performance: vectorized texel density (`kit_check`), UV collapse detection (`uv_pack`) and the weather vertex mask (`surface_weather`); `scatter` now groups only sampled polygons; `qa_check` no longer allocates a set per triangle for z-fighting and rasterizes a bounded UV sample (`--uv-sample`, default 10000, `0` = every face). The duplicate-vertex metric now counts every extra vertex in a cluster. The UV area reduction is shared through `_bpyx.uv_area2`, and `uv_oob_pct` remains a per-loop percentage. Measured on Blender 5.3.1: texel density on 180k triangles 0.56 s → 0.09 s (6.1x), collapsed-UV ratio on 90k polygons 0.19 s → 0.04 s (4.4x), 251k-vertex weather mask 0.24 s → 0.05 s (4.9x).
-- Asset QA memory and UV speed: `qa_check` now keeps world-space vertices, triangles, normals and island ids in NumPy arrays instead of Python lists and triangulates the bmesh in place, so the 300k-triangle per-object lists (~106 MB Python) become ~7 MB of vertex/triangle arrays (~14 MB with normals, object ids and island ids, >85% less). That is retained geometry; the collection-time peak is ~39 MB because the shared in-place triangulate transient (~32 MB of operator result wrappers) dominates. On a 301,088-triangle grid the metrics path drops from 1.13 s to 0.89 s, the full-run Python peak from 228 MB to 168 MB and peak RSS from 1.28 GB to 0.92 GB (the main BVH and working bmesh remain). `_uv_stats` reuses the fetched UV array for the overlap raster and the area/zero-area checks, builds cell centres by broadcasting instead of two `meshgrid` arrays, and stops once every cell is assigned and overlapped: a 90,000-face fully stacked UV layout drops from 1.16 s to 0.08 s and still reports 100/100. The z-fighting loop keeps its exact four sample points and deduplicates candidates, but now reads flat memoryviews and does the per-triangle arithmetic with Python scalars instead of NumPy temporaries, so no sample-point cache is allocated. The full 180k-triangle run with metrics, z-fighting and floating is 1.47 s → 1.69 s (about 15% over the old `mathutils` path and ~28% faster than the array-scalar version, with identical output). The remaining Python peak is the per-object topology pass (the duplicate-winding Counter and union-find lists), released before z-fighting; that is the next memory target. All QA classifications, warnings and metrics are unchanged on the fixture comparison and both 5.3.1 and 5.2.5 LTS suites.
-- Tests: `python tools/run_tests.py --live` now runs the GPU-only rendering/UI tests inside an open Blender Lab MCP session in addition to the live bridge suite, so they are no longer skipped when a GPU-backed live session is available. The GPU live suite resets the session to a factory-empty scene and therefore runs only when the session is empty, unsaved and non-dirty with one scene, or when `BAS_LIVE_RESET=1` is set (it writes a checkpoint `.blend` first); otherwise it skips with an actionable message. Reloading the test modules also drops the previous run's temporary test directory. `requires_gpu` now skips only when `BAS_SKIP_GPU=1` is set in a background `-b` process. The `track_camera` background-mode refusal moved out of the GPU tracking test into an always-run headless test.
-- Robustness: headless runs have a deadline (`BLENDER_TIMEOUT`, default 300 s, `0` disables) and report a clear JSON timeout instead of hanging; `BAS_TEST_TIMEOUT` (default 1800) and `BAS_SMOKE_TIMEOUT` (default 900) guard the host test and smoke commands. `--expr` free-text capture is bounded. Test runs clean up their temporary directory.
-- Tooling: added `ruff` and `ty` gates with a `pyproject.toml`, a strict host type check and a generated `.github/ty-baseline.json` regression baseline. CI pins `uvx` versions, resolves the Blender checksum per version for cache keys, and uses `python` throughout.
-- Documentation: README, AGENTS, the core and asset-QA skill guides, and the live MCP reference document the new options, environment variables and baseline refresh command.
+Fork release line, diverging from upstream 2.0.0. Summary of changes since the fork:
 
-## [2.1.0] - 2026-12-12
+- **New skill:** `blender-mpfb-character` adds MPFB/MakeHuman human generation, tuning and silhouette matching.
+- **Runner:** the official Blender Lab MCP add-on is preferred when a live session answers, with an automatic headless CLI fallback.
+- **Performance:** asset QA retains far less Python memory and several geometry checks are 4x–6x faster; measured numbers are below.
+- **Install:** the Node.js installer and npm packaging were removed in favour of the checkout installers.
+- **Fork identity:** rebranded, with upstream comparisons and star claims removed and the MIT license plus a link back retained.
 
 ### Live transport
 
@@ -21,11 +17,35 @@
 - A live `--save` writes a checkpoint copy with `copy=True` and leaves the open scene's filepath unchanged. CLI `--save` still adopts the new filepath in that disposable process.
 - `batch_process` and `check_export` always stay headless because they replace the open file; `track_camera` is live-only. `track_camera` now has a real runner entry point (`--clip`, `--focal`, `--sensor`, and the other solve options), so the positional script path reaches `run()` in a live session instead of returning a fixed error. `--blend` uses MCP only when the live file resolves to the same path. A tool failure after MCP accepted the request is never retried on the CLI.
 
-### Documentation and tests
+### Character generation
 
+- Added the `blender-mpfb-character` skill and six headless tools (`env_check`, `generate_human`, `setup_cameras`, `render_views`, `targets`, `compare_silhouette`) for MPFB/MakeHuman character generation, macro and detail-target tuning, fixed orthographic silhouette renders, reference segmentation and bounding-box-normalized IoU comparison. All tools follow the standard `run()` contract, support `--payload` and per-key flags, and appear in the runner catalog and core routing table.
+
+### Packaging and tooling
+
+- `validate_skills.py` now treats every underscore-prefixed script as an internal helper, matching the runner catalog and `_bpyx` convention.
+- Removed the standalone installer and its package metadata. Install from a checkout with the Bash or PowerShell installer.
+
+### Performance and memory
+
+- Performance: vectorized texel density (`kit_check`), UV collapse detection (`uv_pack`) and the weather vertex mask (`surface_weather`); `scatter` now groups only sampled polygons; `qa_check` no longer allocates a set per triangle for z-fighting and rasterizes a bounded UV sample (`--uv-sample`, default 10000, `0` = every face). The duplicate-vertex metric now counts every extra vertex in a cluster. The UV area reduction is shared through `_bpyx.uv_area2`, and `uv_oob_pct` remains a per-loop percentage. Measured on Blender 5.3.1: texel density on 180k triangles 0.56 s → 0.09 s (6.1x), collapsed-UV ratio on 90k polygons 0.19 s → 0.04 s (4.4x), 251k-vertex weather mask 0.24 s → 0.05 s (4.9x).
+- Asset QA memory and UV speed: `qa_check` now keeps world-space vertices, triangles, normals and island ids in NumPy arrays instead of Python lists and triangulates the bmesh in place, so the 300k-triangle per-object lists (~106 MB Python) become ~7 MB of vertex/triangle arrays (~14 MB with normals, object ids and island ids, >85% less). That is retained geometry; the collection-time peak is ~39 MB because the shared in-place triangulate transient (~32 MB of operator result wrappers) dominates. On a 301,088-triangle grid the metrics path drops from 1.13 s to 0.89 s, the full-run Python peak from 228 MB to 168 MB and peak RSS from 1.28 GB to 0.92 GB (the main BVH and working bmesh remain). `_uv_stats` reuses the fetched UV array for the overlap raster and the area/zero-area checks, builds cell centres by broadcasting instead of two `meshgrid` arrays, and stops once every cell is assigned and overlapped: a 90,000-face fully stacked UV layout drops from 1.16 s to 0.08 s and still reports 100/100. The z-fighting loop keeps its exact four sample points and deduplicates candidates, but now reads flat memoryviews and does the per-triangle arithmetic with Python scalars instead of NumPy temporaries, so no sample-point cache is allocated. The full 180k-triangle run with metrics, z-fighting and floating is 1.47 s → 1.69 s (about 15% over the old `mathutils` path and ~28% faster than the array-scalar version, with identical output). The remaining Python peak is the per-object topology pass (the duplicate-winding Counter and union-find lists), released before z-fighting; that is the next memory target. All QA classifications, warnings and metrics are unchanged on the fixture comparison and both 5.3.1 and 5.2.5 LTS suites.
+
+### Tests and robustness
+
+- Tests: `python tools/run_tests.py --live` now runs the GPU-only rendering/UI tests inside an open Blender Lab MCP session in addition to the live bridge suite, so they are no longer skipped when a GPU-backed live session is available. The GPU live suite resets the session to a factory-empty scene and therefore runs only when the session is empty, unsaved and non-dirty with one scene, or when `BAS_LIVE_RESET=1` is set (it writes a checkpoint `.blend` first); otherwise it skips with an actionable message. Reloading the test modules also drops the previous run's temporary test directory. `requires_gpu` now skips only when `BAS_SKIP_GPU=1` is set in a background `-b` process. The `track_camera` background-mode refusal moved out of the GPU tracking test into an always-run headless test.
+- Robustness: headless runs have a deadline (`BLENDER_TIMEOUT`, default 300 s, `0` disables) and report a clear JSON timeout instead of hanging; `BAS_TEST_TIMEOUT` (default 1800) and `BAS_SMOKE_TIMEOUT` (default 900) guard the host test and smoke commands. `--expr` free-text capture is bounded. Test runs clean up their temporary directory.
+- Added host unit tests with a fake null-delimited server and an opt-in live suite: `python tools/run_tests.py --live` skips when no MCP handshake succeeds.
+
+### Lint and type gates
+
+- Tooling: added `ruff` and `ty` gates with a `pyproject.toml`, a strict host type check and a generated `.github/ty-baseline.json` regression baseline. CI pins `uvx` versions, resolves the Blender checksum per version for cache keys, and uses `python` throughout.
+
+### Documentation
+
+- Documentation: README, AGENTS, the core and asset-QA skill guides, and the live MCP reference document the new options, environment variables and baseline refresh command.
 - Added [the Blender Lab MCP reference](skills/blender-core/references/live-mcp.md) with the socket protocol, fallback matrix, verified versions, safety rules and troubleshooting.
 - Updated all tool docstrings, the core skill guide, README and AGENTS guidance to name Blender Lab MCP and distinguish live-only from headless-only tools.
-- Added host unit tests with a fake null-delimited server and an opt-in live suite: `python tools/run_tests.py --live` skips when no MCP handshake succeeds.
 
 ## [2.0.0] - 2026-12-12
 

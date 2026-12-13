@@ -4,7 +4,7 @@ description: Generate, tune, render and verify MPFB (MakeHuman) human basemeshes
 license: MIT
 metadata:
   author: blender-agent-skills
-  version: "2.1.0"
+  version: "v2plus"
 ---
 
 # MPFB character generation and verification
