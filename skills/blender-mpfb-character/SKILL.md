@@ -51,8 +51,8 @@ result = load("env_check").run({})
 ```
 
 `run()` always returns a dict with `ok`. On failure it also returns `error` and
-`traceback`. Check `ok` before using later results. The CLI maps each documented
-payload key to a flag and accepts the full object with `--payload`:
+`traceback`. Check `ok` before using later results. Common payload keys also have
+individual CLI flags, and the full object is always accepted with `--payload`:
 
 ```bash
 python skills/blender-core/scripts/run_in_blender.py --tool targets -- --payload '{"op": "target", "object": "Human", "target": "nose-base-down", "value": 1.0}'
@@ -68,7 +68,8 @@ python skills/blender-core/scripts/run_in_blender.py --tool targets -- --payload
    human previously marked `mpfb_skill_generated`.
 3. **Set up cameras.** `load("setup_cameras").run({"object": "Human"})` creates or
    refreshes `CAM_FRONT/BACK/LEFT/RIGHT` plus `CAM_FACE`, `CAM_HANDS`,
-   `CAM_HAND_L/R`, and `CAM_TORSO`.
+   `CAM_HAND_L/R`, and `CAM_TORSO`. It sets a square resolution and makes
+   `CAM_FRONT` active; `render_views` restores the previous settings.
 4. **Render.** `load("render_views").run({...})` writes a shaded PNG and a
    transparent silhouette PNG per camera. It re-frames the rig by default.
 5. **Compare.** `load("compare_silhouette").run({"reference": ..., "render": ...})`
@@ -124,6 +125,10 @@ Macro values are 0..1. `gender`: 0 female, 1 male. `age`: 0 baby, 0.1875 child,
 }
 ```
 
+`resolution` must be positive and margins greater than zero. The rig collection,
+pivot, cameras and key light are tagged as owned; an unowned fixed name is
+reported as an error and left untouched.
+
 `render_views.py`
 
 ```json
@@ -142,7 +147,12 @@ Macro values are 0..1. `gender`: 0 female, 1 male. `age`: 0 baby, 0.1875 child,
 
 Use `"cameras": ["all"]` for every camera in `REF_CAMERAS`. `auto_frame` defaults
 to true and refreshes framing from the current evaluated human, which is required
-after a macro change.
+after a macro change. `resolution` and `samples` must be positive. The rig
+collection, cameras and key light must be owned by this skill. Camera names and
+`tag` are sanitized to `[A-Za-z0-9_-]` and outputs must stay inside `output_dir`.
+A render fails when the operator does not finish or the PNG is missing, empty or
+wrongly sized. `render_views` restores the camera, resolution, world and color
+settings from before the call.
 
 `targets.py`
 
@@ -191,7 +201,9 @@ connected component is kept and holes are filled. The fit catches clothing that
 differs from the background color, while the flood removes vignette corners and
 separator bands the fit mispredicts. `bg_tolerance` (default 0.02) controls how
 much per-step color change the flood accepts; lower it if the fill leaks into
-low-contrast clothing, raise it for stronger gradients. Read the returned
+low-contrast clothing, raise it for stronger gradients. Background segmentation
+is capped at 1024 px and resized back to the source; alpha masks stay native.
+`size` >= 8, `erode` >= 0, and `bg_tolerance` in `[0, 1]`. Read the returned
 warnings: below 2% or above 95% frame coverage usually means extraction failed,
 so rely on visual review.
 

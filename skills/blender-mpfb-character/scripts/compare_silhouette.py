@@ -58,8 +58,9 @@ def _load_rgba(path):
         width, height = image.size
         if width == 0 or height == 0:
             raise ValueError("Image has zero size: %s" % path)
-        pixels = np.array(image.pixels[:], dtype=np.float32).reshape(height, width, 4)
-        return pixels, [width, height]
+        buffer = np.empty(width * height * 4, dtype=np.float32)
+        image.pixels.foreach_get(buffer)
+        return buffer.reshape(height, width, 4), [width, height]
     finally:
         bpy.data.images.remove(image)
 
@@ -195,6 +196,9 @@ def _robust_border_fit(rgb, border, keep_fraction=0.55, iterations=4):
     feet, hair, clothing) so a plain least-squares fit would bend the surface
     toward the subject. Iterative trimming follows the dominant smooth
     structure, which is the background in a typical studio photo.
+
+    The returned ``coef`` and ``residual`` are always refit to the final ``keep``
+    set so the mask, coefficients and residuals describe the same samples.
     """
     ys, xs = np.nonzero(border)
     samples = rgb[ys, xs]
@@ -216,9 +220,9 @@ def _robust_border_fit(rgb, border, keep_fraction=0.55, iterations=4):
         if next_keep.sum() < min_keep:
             break
         keep = next_keep
-    if coef is None:
-        coef, _, _, _ = np.linalg.lstsq(design, samples, rcond=None)
-        residual = np.linalg.norm(samples - design @ coef, axis=1)
+    fit_mask = keep if keep.sum() >= min_keep else np.ones(samples.shape[0], dtype=bool)
+    coef, _, _, _ = np.linalg.lstsq(design[fit_mask], samples[fit_mask], rcond=None)
+    residual = np.linalg.norm(samples - design @ coef, axis=1)
     return coef, residual, keep
 
 
@@ -268,8 +272,18 @@ def _flood_background(rgb, tolerance):
     return reachable
 
 
-def _segment_background(pixels, bg_tolerance=0.02):
-    rgb = _to_srgb(np.clip(pixels[:, :, :3], 0.0, 1.0))
+SEGMENT_MAX_DIM = 1024
+
+
+def _segment_background(pixels, bg_tolerance=0.02, max_dim=SEGMENT_MAX_DIM):
+    """Segment an opaque image against its background.
+
+    Heavy fit/flood/label work is bounded to ``max_dim`` on the longest side.
+    The resulting mask is resized back to the source dimensions so callers get
+    a native-resolution mask and IoU.
+    """
+    source_height, source_width = pixels.shape[:2]
+    rgb = _area_downscale(_to_srgb(np.clip(pixels[:, :, :3], 0.0, 1.0)), max_dim)
     height, width = rgb.shape[:2]
     band = max(2, int(min(height, width) * 0.04))
     border = np.zeros((height, width), dtype=bool)
@@ -299,7 +313,7 @@ def _segment_background(pixels, bg_tolerance=0.02):
 
     component, count = _label_largest_component(_downscale(mask, 320))
     if count == 0:
-        return np.zeros((height, width), dtype=bool), {
+        return np.zeros((source_height, source_width), dtype=bool), {
             "threshold": round(threshold, 4),
             "background_noise": round(noise, 4),
             "bg_tolerance": bg_tolerance,
@@ -326,12 +340,13 @@ def _segment_background(pixels, bg_tolerance=0.02):
         mask = component & mask
         coverage = float(mask.mean())
 
+    mask = _resize_nearest(mask, source_height, source_width)
     return mask, {
         "threshold": round(threshold, 4),
         "background_noise": round(noise, 4),
         "bg_tolerance": bg_tolerance,
         "component_count": count,
-        "coverage": round(coverage, 5),
+        "coverage": round(float(mask.mean()), 5),
         "retries": retries,
     }
 
@@ -390,7 +405,7 @@ def _save_diff(reference_mask, render_mask, path):
     rgba[:, :, :3] = rgb
     image = bpy.data.images.new("MPFB_IOU_DIFF", width=width, height=height, alpha=True)
     try:
-        image.pixels = rgba.ravel().tolist()
+        image.pixels.foreach_set(rgba.ravel())
         image.filepath_raw = path
         image.file_format = "PNG"
         image.save()
@@ -401,17 +416,17 @@ def _save_diff(reference_mask, render_mask, path):
 
 def run(payload=None, reference=None, render=None, size=None, erode=None,
         bg_tolerance=None, save_diff=None, diff_path=None, **_):
-    payload = mc.merge_payload(
-        payload,
-        reference=reference,
-        render=render,
-        size=size,
-        erode=erode,
-        bg_tolerance=bg_tolerance,
-        save_diff=save_diff,
-        diff_path=diff_path,
-    )
     try:
+        payload = mc.merge_payload(
+            payload,
+            reference=reference,
+            render=render,
+            size=size,
+            erode=erode,
+            bg_tolerance=bg_tolerance,
+            save_diff=save_diff,
+            diff_path=diff_path,
+        )
         reference_path = payload.get("reference")
         render_path = payload.get("render")
         if not reference_path or not render_path:
@@ -419,6 +434,12 @@ def run(payload=None, reference=None, render=None, size=None, erode=None,
         size = int(payload.get("size", 256))
         erode = int(payload.get("erode", 0))
         bg_tolerance = float(payload.get("bg_tolerance", 0.02))
+        if size < 8:
+            raise ValueError("size must be at least 8")
+        if erode < 0:
+            raise ValueError("erode must be zero or greater")
+        if not 0.0 <= bg_tolerance <= 1.0:
+            raise ValueError("bg_tolerance must be between 0 and 1")
 
         reference_pixels, reference_size = _load_rgba(reference_path)
         render_pixels, render_size = _load_rgba(render_path)

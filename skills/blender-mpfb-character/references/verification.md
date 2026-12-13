@@ -35,6 +35,13 @@ posed photo may be caused by perspective rather than the model.
   shoulder width, hands from `fingernails` plus nearby body vertices.
 - Re-running `setup_cameras` is idempotent and refreshes positions and ortho
   scales. `render_views` does this automatically unless `auto_frame=false`.
+- `setup_cameras` also sets a square scene render resolution and makes `CAM_FRONT`
+  the active camera. `render_views` restores the camera, resolution, world, color
+  management and key light from before the call.
+- The rig collection, pivot, cameras, camera data and key light are tagged as
+  owned by this skill. A pre-existing `REF_CAMERAS`, `MPFB_CAM_PIVOT`, `CAM_*` or
+  `MPFB_KEY_LIGHT` that this skill does not own is left untouched and reported as
+  an error; rename or remove the collision first.
 - Keep cameras orthographic for IoU. Perspective references are still useful for
   visual review but distort bbox-normalized IoU.
 
@@ -64,7 +71,9 @@ fringes.
 - **Background segmentation** — used for ordinary photos and opaque renders:
   1. Robustly fit a quadratic color surface to a band around the frame border,
      iteratively trimming border pixels that belong to the subject (cropped
-     shoulders, feet, clothing).
+     shoulders, feet, clothing). After trimming, the coefficients and residuals
+     are refit to the final kept set, so the mask, coefficients and noise
+     estimate describe the same samples.
   2. Threshold RGB distance from that surface, using the trimmed residual noise
      to pick a threshold (floor 0.09 in sRGB space).
   3. Grow a background region inward from the frame border, accepting a pixel
@@ -76,6 +85,10 @@ fringes.
      mispredicts.
   5. Downsample to ≤320 px, keep the largest 8-connected component, upsample the
      component, and fill enclosed holes.
+
+The expensive fit, flood and labeling work is capped at 1024 px on the longest
+side for large photos; the final mask is resized back to the source dimensions so
+stats and IoU use the native resolution. Alpha masks are never downscaled.
 
 The two estimators cover the failure mode of either alone: a vignette or
 bright-center studio background breaks a global color model, and a gradient

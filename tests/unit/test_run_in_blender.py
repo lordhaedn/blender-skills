@@ -82,6 +82,16 @@ class WslBlenderDetectionTests(unittest.TestCase):
         self.assertEqual(out[3], "Cube")
         self.assertEqual(out[5], f"WIN:{os.path.abspath('render.png')}")
 
+    def test_convert_rest_paths_handles_mpfb_image_flags(self):
+        exe = "/mnt/c/Blender/blender.exe"
+        rest = ["--reference", "ref.png", "--render-image", "rend.png", "--diff-path", "diff.png"]
+        with mock.patch.object(run_in_blender, "is_wsl", return_value=True), \
+             mock.patch.object(run_in_blender, "_wslpath", side_effect=lambda style, value: f"WIN:{value}"):
+            out = run_in_blender.convert_rest_paths(rest, exe)
+        self.assertEqual(out, ["--reference", f"WIN:{os.path.abspath('ref.png')}",
+                               "--render-image", f"WIN:{os.path.abspath('rend.png')}",
+                               "--diff-path", f"WIN:{os.path.abspath('diff.png')}"])
+
     def test_to_windows_path_does_not_rewrite_blend_relative_or_windows_paths(self):
         exe = "/mnt/c/Program Files/Blender Foundation/Blender 5.3/blender.exe"
         with mock.patch.object(run_in_blender, "is_wsl", return_value=True), \

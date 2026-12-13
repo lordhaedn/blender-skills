@@ -11,6 +11,7 @@ Usage:
 import importlib
 import json
 import os
+import re
 import traceback
 
 import bpy
@@ -28,11 +29,54 @@ def import_mpfb():
     raise ImportError("Could not import MPFB. Tried: " + "; ".join(errors))
 
 
+def _disabled_mpfb_error():
+    return RuntimeError(
+        "MPFB is installed but not enabled; enable it in Preferences > Extensions"
+    )
+
+
+def _mpfb_registered(mpfb):
+    """Return True/False, or None when registration cannot be determined.
+
+    A module can be importable while the extension is disabled; in that state the
+    service submodules fail to initialize. ``preferences.addons`` is the stable
+    registration marker across the legacy ``mpfb`` and ``bl_ext...`` namespaces.
+    """
+    preferences = getattr(bpy.context, "preferences", None)
+    addons = getattr(preferences, "addons", None)
+    if addons is None:
+        return None
+    try:
+        return mpfb.__name__ in addons
+    except Exception:
+        return None
+
+
+def _disabled_symptom(exc):
+    """True for the failure mode of importing services while MPFB is disabled."""
+    return isinstance(exc, TypeError) and "'NoneType' object is not subscriptable" in str(exc)
+
+
 def get_services():
     """Return the MPFB service classes and the add-on module."""
     mpfb = import_mpfb()
-    services = importlib.import_module(mpfb.__name__ + ".services")
-    props = importlib.import_module(mpfb.__name__ + ".entities.objectproperties")
+    registered = _mpfb_registered(mpfb)
+    if registered is False:
+        raise _disabled_mpfb_error()
+    try:
+        services = importlib.import_module(mpfb.__name__ + ".services")
+        props = importlib.import_module(mpfb.__name__ + ".entities.objectproperties")
+        human_props = props.HumanObjectProperties
+    except Exception as exc:
+        if registered is None and _disabled_symptom(exc):
+            raise _disabled_mpfb_error() from exc
+        raise
+    if human_props is None:
+        if registered is None:
+            raise _disabled_mpfb_error()
+        raise RuntimeError(
+            "MPFB is enabled but did not expose HumanObjectProperties; reinstall or update MPFB"
+        )
     return {
         "mpfb": mpfb,
         "HumanService": services.HumanService,
@@ -40,7 +84,7 @@ def get_services():
         "MeshService": services.MeshService,
         "FaceService": services.FaceService,
         "LocationService": services.LocationService,
-        "HumanObjectProperties": props.HumanObjectProperties,
+        "HumanObjectProperties": human_props,
     }
 
 
@@ -60,13 +104,15 @@ def is_human(obj, human_props=None):
 def get_human(payload=None, required=True):
     """Resolve a human basemesh from a payload.
 
-    Accepts ``{"object": "Human"}``. Without a name, uses the active object when it
-    is an MPFB human, otherwise the only MPFB human in the file.
+    Accepts ``{"object": "Human"}``. Without ``object``, uses the active object
+    when it is an MPFB human, otherwise the only MPFB human in the file. The
+    ``name`` key is not consulted here because ``targets`` uses it for a single
+    expression target.
     """
     payload = payload or {}
     services = get_services()
     human_props = services["HumanObjectProperties"]
-    name = payload.get("object") or payload.get("name")
+    name = payload.get("object")
     if name:
         obj = bpy.data.objects.get(name)
         if obj is None:
@@ -256,6 +302,35 @@ def ensure_dir(path):
     return os.path.abspath(path)
 
 
+_UNSAFE_FILENAME = re.compile(r"[^A-Za-z0-9_-]+")
+
+
+def sanitize_filename_component(value, fallback="output"):
+    """Reduce a camera name or tag to a conservative ``[A-Za-z0-9_-]`` stem."""
+    text = "" if value is None else str(value)
+    cleaned = _UNSAFE_FILENAME.sub("_", text).strip("_")
+    return cleaned or fallback
+
+
+def safe_output_path(output_dir, *parts, extension=".png"):
+    """Join sanitized components under ``output_dir`` and reject any escape.
+
+    Every component is reduced by :func:`sanitize_filename_component`; the result
+    is resolved with ``os.path.abspath`` and must stay inside ``output_dir``.
+    """
+    if not output_dir:
+        raise ValueError("output_dir is required")
+    root = os.path.abspath(output_dir)
+    names = [sanitize_filename_component(part, "part") for part in parts if part not in (None, "")]
+    if not names:
+        raise ValueError("output name requires at least one component")
+    name = "_".join(names) + extension
+    target = os.path.abspath(os.path.join(root, name))
+    if os.path.commonpath([root, target]) != root:
+        raise ValueError("Refusing to write outside output_dir: %r" % target)
+    return target
+
+
 def payload_dict(payload=None):
     """Return a payload mapping from a dict or a JSON object string."""
     if payload is None:
@@ -263,7 +338,12 @@ def payload_dict(payload=None):
     if isinstance(payload, dict):
         return dict(payload)
     if isinstance(payload, str):
-        return json.loads(payload) if payload.strip() else {}
+        if not payload.strip():
+            return {}
+        parsed = json.loads(payload)
+        if not isinstance(parsed, dict):
+            raise TypeError("payload JSON must be an object")
+        return parsed
     raise TypeError("payload must be a dict or a JSON object string")
 
 

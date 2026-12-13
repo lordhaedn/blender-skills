@@ -25,6 +25,13 @@ The rig lives in the ``REF_CAMERAS`` collection:
 
 Every camera is orthographic and square-framed. Re-running the script refreshes
 all positions and ortho scales from the current evaluated human bounding box.
+The script intentionally sets the scene render resolution to a square
+``resolution x resolution`` and makes ``CAM_FRONT`` the active scene camera; call
+``render_views`` to render and restore the previous scene settings.
+
+Every collection, object, camera data-block and light this script creates is
+tagged with the ``mpfb_character`` ownership marker. A pre-existing fixed name
+that this skill does not own is left untouched and reported as an error.
 
 Usage:
   run_in_blender.py --tool setup_cameras -- --object Human --detail face hands --resolution 1024
@@ -44,6 +51,7 @@ import _mpfb_common as mc  # noqa: E402
 import bpy  # noqa: E402
 from mathutils import Vector  # noqa: E402
 
+TOOL = "mpfb_character"
 COLLECTION_NAME = "REF_CAMERAS"
 PIVOT_NAME = "MPFB_CAM_PIVOT"
 LIGHT_NAME = "MPFB_KEY_LIGHT"
@@ -70,20 +78,32 @@ DETAIL_VIEWS = {
 
 def _collection():
     collection = bpy.data.collections.get(COLLECTION_NAME)
+    if collection is not None and not bx.owns(collection, TOOL):
+        raise ValueError(
+            "%s exists but was not created by this skill; rename or remove it first"
+            % COLLECTION_NAME
+        )
     if collection is None:
         collection = bpy.data.collections.new(COLLECTION_NAME)
     if bpy.context.scene.collection.children.get(collection.name) is None:
         bpy.context.scene.collection.children.link(collection)
+    bx.tag(collection, TOOL)
     return collection
 
 
 def _pivot(human, collection):
     pivot = bpy.data.objects.get(PIVOT_NAME)
-    if pivot is None:
+    if pivot is not None:
+        if not bx.owns(pivot, TOOL):
+            raise ValueError(
+                "%s exists but was not created by this skill; rename or remove it first"
+                % PIVOT_NAME
+            )
+        if pivot.type != "EMPTY":
+            raise ValueError("%s exists but is not an EMPTY" % PIVOT_NAME)
+    else:
         pivot = bpy.data.objects.new(PIVOT_NAME, None)
         collection.objects.link(pivot)
-    elif pivot.type != "EMPTY":
-        raise ValueError("%s exists but is not an EMPTY" % PIVOT_NAME)
     for parent_collection in list(pivot.users_collection):
         if parent_collection != collection:
             parent_collection.objects.unlink(pivot)
@@ -95,6 +115,7 @@ def _pivot(human, collection):
     pivot.scale = (1.0, 1.0, 1.0)
     pivot.empty_display_type = "PLAIN_AXES"
     pivot.empty_display_size = 0.2
+    bx.tag(pivot, TOOL)
     return pivot
 
 
@@ -222,17 +243,30 @@ def _points_bbox(coords, indices):
 
 def _camera_object(name, collection):
     camera = bpy.data.objects.get(name)
+    if camera is not None and not bx.owns(camera, TOOL):
+        raise ValueError(
+            "%s exists but was not created by this skill; rename or remove it first" % name
+        )
     if camera is None:
         data = bpy.data.cameras.new(name)
         camera = bpy.data.objects.new(name, data)
         collection.objects.link(camera)
     elif camera.type != "CAMERA":
         raise ValueError("%s exists but is not a camera" % name)
-    elif collection.objects.get(camera.name) is None:
-        collection.objects.link(camera)
-    if camera.data is None:
-        camera.data = bpy.data.cameras.new(name)
+    else:
+        if collection.objects.get(camera.name) is None:
+            collection.objects.link(camera)
+        if camera.data is None:
+            camera.data = bpy.data.cameras.new(name)
+        elif not bx.owns(camera.data, TOOL):
+            raise ValueError(
+                "%s camera data was not created by this skill; rename or remove it first"
+                % name
+            )
+    camera.name = name
     camera.data.name = name
+    bx.tag(camera, TOOL)
+    bx.tag(camera.data, TOOL)
     return camera
 
 
@@ -266,25 +300,29 @@ def _view_extents(dimensions, axis):
 
 def run(payload=None, object=None, detail=None, margin=None, detail_margin=None,
         resolution=None, create_light=None, **_):
-    payload = mc.merge_payload(
-        payload,
-        object=object,
-        detail=detail,
-        margin=margin,
-        detail_margin=detail_margin,
-        resolution=resolution,
-        create_light=create_light,
-    )
     try:
+        payload = mc.merge_payload(
+            payload,
+            object=object,
+            detail=detail,
+            margin=margin,
+            detail_margin=detail_margin,
+            resolution=resolution,
+            create_light=create_light,
+        )
+        margin = float(payload.get("margin", 1.12))
+        detail_margin = float(payload.get("detail_margin", 1.35))
+        resolution = int(payload.get("resolution", 1024))
+        if resolution <= 0:
+            raise ValueError("resolution must be a positive integer")
+        if margin <= 0 or detail_margin <= 0:
+            raise ValueError("margin and detail_margin must be positive")
         services = mc.get_services()
         human = mc.get_human(payload)
         collection = _collection()
         pivot = _pivot(human, collection)
         bpy.context.view_layer.update()
 
-        margin = float(payload.get("margin", 1.12))
-        detail_margin = float(payload.get("detail_margin", 1.35))
-        resolution = int(payload.get("resolution", 1024))
         bpy.context.scene.render.resolution_x = resolution
         bpy.context.scene.render.resolution_y = resolution
         bpy.context.scene.render.resolution_percentage = 100
@@ -341,12 +379,27 @@ def run(payload=None, object=None, detail=None, margin=None, detail_margin=None,
                     + 2.0,
                 )
 
-        if payload.get("create_light", True) and bpy.data.objects.get(LIGHT_NAME) is None:
-            light_data = bpy.data.lights.new(LIGHT_NAME, "SUN")
-            light_data.energy = 3.5
-            light_data.angle = math.radians(12.0)
-            light = bpy.data.objects.new(LIGHT_NAME, light_data)
-            collection.objects.link(light)
+        if payload.get("create_light", True):
+            light = bpy.data.objects.get(LIGHT_NAME)
+            if light is not None:
+                if (
+                    not bx.owns(light, TOOL)
+                    or light.type != "LIGHT"
+                    or light.data is None
+                    or not bx.owns(light.data, TOOL)
+                ):
+                    raise ValueError(
+                        "%s exists but was not created by this skill; rename or remove it first"
+                        % LIGHT_NAME
+                    )
+            else:
+                light_data = bpy.data.lights.new(LIGHT_NAME, "SUN")
+                light_data.energy = 3.5
+                light_data.angle = math.radians(12.0)
+                light = bpy.data.objects.new(LIGHT_NAME, light_data)
+                collection.objects.link(light)
+                bx.tag(light, TOOL)
+                bx.tag(light_data, TOOL)
 
         front = bpy.data.objects.get("CAM_FRONT")
         if front is not None:

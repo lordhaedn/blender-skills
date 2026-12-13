@@ -18,6 +18,11 @@ emission material override. The alpha channel is the binary mask; compare_silhou
 uses it directly. Other mesh objects are hidden during rendering and restored
 afterwards.
 
+The scene camera, resolution, world, render settings and key light are restored
+after every call. Output filenames are sanitized from the camera name and ``tag``
+and must resolve inside ``output_dir``. The key light must have been created by
+this skill; an unowned ``MPFB_KEY_LIGHT`` is reported as an error.
+
 Usage:
   run_in_blender.py --tool render_views -- --object Human --cameras CAM_FRONT CAM_LEFT --output-dir /tmp/verify
   Blender Lab MCP: import render_views; result = render_views.run({"output_dir": "/tmp/verify"})
@@ -37,16 +42,14 @@ import bpy  # noqa: E402
 import numpy as np  # noqa: E402
 import setup_cameras  # noqa: E402
 
+TOOL = "mpfb_character"
 COLLECTION_NAME = "REF_CAMERAS"
 LIGHT_NAME = "MPFB_KEY_LIGHT"
 
 
 def _silhouette_material():
-    material = bpy.data.materials.get("MPFB_SIL_OVERRIDE")
-    created = False
-    if material is None:
-        material = bpy.data.materials.new("MPFB_SIL_OVERRIDE")
-        created = True
+    """Create a fresh, tagged override material; the caller removes it."""
+    material = bpy.data.materials.new("MPFB_SIL_OVERRIDE")
     material.use_nodes = True
     nodes = material.node_tree.nodes
     nodes.clear()
@@ -56,67 +59,106 @@ def _silhouette_material():
     emission.inputs["Strength"].default_value = 1.0
     material.node_tree.links.new(emission.outputs[0], output.inputs[0])
     material.diffuse_color = (1.0, 1.0, 1.0, 1.0)
-    return material, created
+    bx.tag(material, TOOL)
+    return material
 
 
 def _image_alpha_stats(path):
     image = bpy.data.images.load(path, check_existing=False)
     try:
-        pixels = np.array(image.pixels[:], dtype=np.float32).reshape(
-            image.size[1], image.size[0], 4
-        )
+        width, height = image.size
+        buffer = np.empty(width * height * 4, dtype=np.float32)
+        image.pixels.foreach_get(buffer)
+        pixels = buffer.reshape(height, width, 4)
         alpha = pixels[:, :, 3]
         mask = alpha > 0.5
         if not mask.any():
-            return {"alpha_fraction": 0.0, "bbox": None}
+            return {"alpha_fraction": 0.0, "bbox": None, "size": [width, height]}
         ys, xs = np.nonzero(mask)
         return {
             "alpha_fraction": round(float(mask.mean()), 5),
             "bbox": [int(xs.min()), int(ys.min()), int(xs.max()), int(ys.max())],
-            "size": [image.size[0], image.size[1]],
+            "size": [width, height],
         }
     finally:
         bpy.data.images.remove(image)
 
 
-def _world():
-    scene = bpy.context.scene
-    world = scene.world
-    if world is None:
-        world = bpy.data.worlds.new("MPFB_VERIFY_WORLD")
-        scene.world = world
+def _render_still():
+    """Render the current camera to ``scene.render.filepath``; isolated for tests."""
+    return bpy.ops.render.render(write_still=True)
+
+
+def _verify_render(path, resolution, camera_name):
+    """Require a non-empty PNG of the requested square size."""
+    if not os.path.isfile(path) or os.path.getsize(path) == 0:
+        raise RuntimeError(
+            "camera %s: render output is missing or empty: %s" % (camera_name, path)
+        )
+    image = bpy.data.images.load(path, check_existing=False)
+    try:
+        width, height = image.size
+        if width != resolution or height != resolution:
+            raise RuntimeError(
+                "camera %s: render output %s is %dx%d, expected %dx%d"
+                % (camera_name, path, width, height, resolution, resolution)
+            )
+    finally:
+        bpy.data.images.remove(image)
+
+
+def _temporary_world():
+    """Create a tagged verification world; the caller restores and removes it."""
+    world = bpy.data.worlds.new("MPFB_VERIFY_WORLD")
     world.use_nodes = True
     background = world.node_tree.nodes.get("Background")
     if background is None:
         background = world.node_tree.nodes.new("ShaderNodeBackground")
         output = world.node_tree.nodes.get("World Output")
-        if output is not None:
-            world.node_tree.links.new(background.outputs[0], output.inputs[0])
-    return world, background
+        if output is None:
+            output = world.node_tree.nodes.new("ShaderNodeOutputWorld")
+        world.node_tree.links.new(background.outputs[0], output.inputs[0])
+    background.inputs[0].default_value = (0.08, 0.08, 0.10, 1.0)
+    background.inputs[1].default_value = 1.0
+    bx.tag(world, TOOL)
+    return world
 
 
 def run(payload=None, object=None, cameras=None, output_dir=None, resolution=None,
         samples=None, shaded=None, silhouette=None, tag=None, auto_frame=None,
         margin=None, detail=None, **_):
-    payload = mc.merge_payload(
-        payload,
-        object=object,
-        cameras=cameras,
-        output_dir=output_dir,
-        resolution=resolution,
-        samples=samples,
-        shaded=shaded,
-        silhouette=silhouette,
-        tag=tag,
-        auto_frame=auto_frame,
-        margin=margin,
-        detail=detail,
-    )
     saved = {}
     hidden = []
     override_material = None
-    override_created = False
+    temp_world = None
     try:
+        payload = mc.merge_payload(
+            payload,
+            object=object,
+            cameras=cameras,
+            output_dir=output_dir,
+            resolution=resolution,
+            samples=samples,
+            shaded=shaded,
+            silhouette=silhouette,
+            tag=tag,
+            auto_frame=auto_frame,
+            margin=margin,
+            detail=detail,
+        )
+        resolution = int(payload.get("resolution", 1024))
+        samples = int(payload.get("samples", 16))
+        if resolution <= 0:
+            raise ValueError("resolution must be a positive integer")
+        if samples <= 0:
+            raise ValueError("samples must be a positive integer")
+        if float(payload.get("margin", 1.12)) <= 0:
+            raise ValueError("margin must be positive")
+        do_shaded = bool(payload.get("shaded", True))
+        do_silhouette = bool(payload.get("silhouette", True))
+        if not do_shaded and not do_silhouette:
+            raise ValueError("Enable shaded and/or silhouette")
+
         human = mc.get_human(payload)
         scene = bpy.context.scene
         view_layer = bpy.context.view_layer
@@ -130,6 +172,7 @@ def run(payload=None, object=None, cameras=None, output_dir=None, resolution=Non
         saved["image_format"] = scene.render.image_settings.file_format
         saved["color_mode"] = scene.render.image_settings.color_mode
         saved["camera"] = scene.camera
+        saved["world"] = scene.world
         saved["view_transform"] = scene.view_settings.view_transform
         saved["look"] = scene.view_settings.look
         saved["exposure"] = scene.view_settings.exposure
@@ -145,7 +188,7 @@ def run(payload=None, object=None, cameras=None, output_dir=None, resolution=Non
         if payload.get("auto_frame", True):
             framing_payload = {
                 "object": human.name,
-                "resolution": int(payload.get("resolution", 1024)),
+                "resolution": resolution,
                 "margin": payload.get("margin", 1.12),
             }
             if "detail" in payload:
@@ -160,6 +203,11 @@ def run(payload=None, object=None, cameras=None, output_dir=None, resolution=Non
         collection = bpy.data.collections.get(COLLECTION_NAME)
         if collection is None:
             raise ValueError("REF_CAMERAS collection missing; run setup_cameras first")
+        if not bx.owns(collection, TOOL):
+            raise ValueError(
+                "%s exists but was not created by this skill; rename or remove it first"
+                % COLLECTION_NAME
+            )
         available = [obj for obj in collection.objects if obj.type == "CAMERA"]
         if not available:
             raise ValueError("No cameras in REF_CAMERAS; run setup_cameras first")
@@ -172,21 +220,18 @@ def run(payload=None, object=None, cameras=None, output_dir=None, resolution=Non
                 if camera is None or camera.type != "CAMERA":
                     raise ValueError("Camera %r not found" % name)
                 cameras.append(camera)
+        for camera in cameras:
+            if not bx.owns(camera, TOOL):
+                raise ValueError(
+                    "Camera %r was not created by this skill; rename or remove it first"
+                    % camera.name
+                )
 
         output_dir = mc.ensure_dir(payload.get("output_dir"))
         tag = payload.get("tag")
-        resolution = int(payload.get("resolution", 1024))
-        samples = int(payload.get("samples", 16))
-        do_shaded = bool(payload.get("shaded", True))
-        do_silhouette = bool(payload.get("silhouette", True))
-        if not do_shaded and not do_silhouette:
-            raise ValueError("Enable shaded and/or silhouette")
 
-        world, background = _world()
-        saved["world_color"] = tuple(background.inputs[0].default_value)
-        saved["world_strength"] = float(background.inputs[1].default_value)
-        background.inputs[0].default_value = (0.08, 0.08, 0.10, 1.0)
-        background.inputs[1].default_value = 1.0
+        temp_world = _temporary_world()
+        scene.world = temp_world
 
         scene.render.engine = "BLENDER_EEVEE"
         scene.render.resolution_x = resolution
@@ -214,13 +259,23 @@ def run(payload=None, object=None, cameras=None, output_dir=None, resolution=Non
                 obj.hide_render = True
 
         key_light = bpy.data.objects.get(LIGHT_NAME)
+        if key_light is not None and (
+            not bx.owns(key_light, TOOL)
+            or key_light.type != "LIGHT"
+            or key_light.data is None
+            or not bx.owns(key_light.data, TOOL)
+        ):
+            raise ValueError(
+                "%s exists but was not created by this skill; rename or remove it first"
+                % LIGHT_NAME
+            )
         saved["key_rotation"] = tuple(key_light.rotation_euler) if key_light else None
         saved["key_energy"] = key_light.data.energy if key_light else None
         if key_light is not None:
             key_light.data.energy = float(payload.get("light_energy", 3.5))
 
         if do_silhouette and hasattr(view_layer, "material_override"):
-            override_material, override_created = _silhouette_material()
+            override_material = _silhouette_material()
 
         renders = {}
         for camera in cameras:
@@ -228,16 +283,21 @@ def run(payload=None, object=None, cameras=None, output_dir=None, resolution=Non
             if key_light is not None:
                 key_light.rotation_euler = camera.matrix_world.to_euler()
             entry = {"camera": camera.name}
-            base_name = camera.name + (("_" + tag) if tag else "")
 
             if do_shaded:
                 scene.render.film_transparent = False
                 if hasattr(view_layer, "material_override"):
                     view_layer.material_override = None
-                path = os.path.join(output_dir, base_name + "_shaded.png")
+                path = mc.safe_output_path(output_dir, camera.name, tag, "shaded")
                 scene.render.filepath = path
                 started = time.time()
-                bpy.ops.render.render(write_still=True)
+                status = _render_still()
+                if status != {"FINISHED"}:
+                    raise RuntimeError(
+                        "camera %s: shaded render did not finish for %s: %s"
+                        % (camera.name, path, sorted(status))
+                    )
+                _verify_render(path, resolution, camera.name)
                 entry["shaded"] = path
                 entry["shaded_seconds"] = round(time.time() - started, 3)
 
@@ -245,10 +305,16 @@ def run(payload=None, object=None, cameras=None, output_dir=None, resolution=Non
                 scene.render.film_transparent = True
                 if override_material is not None:
                     view_layer.material_override = override_material
-                path = os.path.join(output_dir, base_name + "_silhouette.png")
+                path = mc.safe_output_path(output_dir, camera.name, tag, "silhouette")
                 scene.render.filepath = path
                 started = time.time()
-                bpy.ops.render.render(write_still=True)
+                status = _render_still()
+                if status != {"FINISHED"}:
+                    raise RuntimeError(
+                        "camera %s: silhouette render did not finish for %s: %s"
+                        % (camera.name, path, sorted(status))
+                    )
+                _verify_render(path, resolution, camera.name)
                 entry["silhouette"] = path
                 entry["silhouette_seconds"] = round(time.time() - started, 3)
                 entry["silhouette_stats"] = _image_alpha_stats(path)
@@ -276,10 +342,13 @@ def run(payload=None, object=None, cameras=None, output_dir=None, resolution=Non
         try:
             if "material_override" in saved and hasattr(bpy.context.view_layer, "material_override"):
                 bpy.context.view_layer.material_override = saved["material_override"]
-            if override_material is not None and override_created:
-                bpy.data.materials.remove(override_material, do_unlink=True)
         except Exception:
             pass
+        if override_material is not None:
+            try:
+                bpy.data.materials.remove(override_material, do_unlink=True)
+            except Exception:
+                pass
         try:
             scene = bpy.context.scene
             if "engine" in saved:
@@ -293,6 +362,8 @@ def run(payload=None, object=None, cameras=None, output_dir=None, resolution=Non
                 scene.render.image_settings.color_mode = saved["color_mode"]
             if "camera" in saved:
                 scene.camera = saved["camera"]
+            if "world" in saved:
+                scene.world = saved["world"]
             for key, attr in (
                 ("view_transform", "view_transform"),
                 ("look", "look"),
@@ -303,16 +374,17 @@ def run(payload=None, object=None, cameras=None, output_dir=None, resolution=Non
                     setattr(scene.view_settings, attr, saved[key])
             if saved.get("eevee_samples") is not None and hasattr(scene.eevee, "taa_render_samples"):
                 scene.eevee.taa_render_samples = saved["eevee_samples"]
-            if "world_color" in saved:
-                world, background = _world()
-                background.inputs[0].default_value = saved["world_color"]
-                background.inputs[1].default_value = saved["world_strength"]
             key_light = bpy.data.objects.get(LIGHT_NAME)
             if key_light is not None and saved.get("key_rotation") is not None:
                 key_light.rotation_euler = saved["key_rotation"]
                 key_light.data.energy = saved["key_energy"]
         except Exception:
             pass
+        if temp_world is not None:
+            try:
+                bpy.data.worlds.remove(temp_world, do_unlink=True)
+            except Exception:
+                pass
 
 
 if __name__ == "__main__":

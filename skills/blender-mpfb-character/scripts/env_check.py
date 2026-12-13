@@ -26,12 +26,16 @@ import bpy  # noqa: E402
 
 def _check(name, fn):
     try:
-        return {"name": name, "ok": True, "detail": fn()}
+        detail = fn()
+        ok = True
+        if isinstance(detail, dict) and "ok" in detail:
+            ok = bool(detail["ok"])
+        return {"name": name, "ok": ok, "detail": detail}
     except Exception as exc:
         return {"name": name, "ok": False, "error": "%s: %s" % (type(exc).__name__, exc)}
 
 
-def _run_unit_tests():
+def _run_unit_tests(window=None, operator=None):
     try:
         __import__("pytest")
     except Exception:
@@ -41,27 +45,30 @@ def _run_unit_tests():
             "reason": "pytest is not bundled with this Blender Python",
         }
 
-    original_scene = bpy.context.window.scene if bpy.context.window else bpy.context.scene
+    window = window if window is not None else bpy.context.window
+    if window is None:
+        return {
+            "ok": True,
+            "status": "skipped",
+            "reason": "no window is available to run the MPFB self-test",
+        }
+
+    original_scene = window.scene
     scratch = bpy.data.scenes.new("MPFB_ENVCHECK_SCRATCH")
     before = set(bpy.data.objects)
     try:
-        if bpy.context.window:
-            bpy.context.window.scene = scratch
-        else:
-            bpy.context.scene = scratch
+        window.scene = scratch
         started = time.time()
-        result = bpy.ops.mpfb.unit_tests()
+        result = (operator or bpy.ops.mpfb.unit_tests)()
+        finished = "FINISHED" in result
         return {
-            "ok": True,
-            "status": "ran",
+            "ok": finished,
+            "status": "ran" if finished else "failed",
             "operator_result": list(result),
             "seconds": round(time.time() - started, 2),
         }
     finally:
-        if bpy.context.window:
-            bpy.context.window.scene = original_scene
-        else:
-            bpy.context.scene = original_scene
+        window.scene = original_scene
         for obj in set(bpy.data.objects) - before:
             try:
                 bpy.data.objects.remove(obj, do_unlink=True)
@@ -120,53 +127,62 @@ def _interface_checks():
 
 
 def run(payload=None, unit_tests=None, **_):
-    payload = mc.merge_payload(payload, unit_tests=unit_tests)
-    started = time.time()
-    checks = []
+    try:
+        payload = mc.merge_payload(payload, unit_tests=unit_tests)
+        started = time.time()
+        checks = []
 
-    checks.append(
-        _check(
-            "bpy",
-            lambda: {
-                "version": bpy.app.version_string,
-                "engine": bpy.context.scene.render.engine,
-                "engines": [
-                    item.identifier
-                    for item in bpy.types.RenderSettings.bl_rna.properties["engine"].enum_items
-                ],
-            },
+        checks.append(
+            _check(
+                "bpy",
+                lambda: {
+                    "version": bpy.app.version_string,
+                    "engine": bpy.context.scene.render.engine,
+                    "engines": [
+                        item.identifier
+                        for item in bpy.types.RenderSettings.bl_rna.properties["engine"].enum_items
+                    ],
+                },
+            )
         )
-    )
-    checks.append(
-        _check(
-            "numpy",
-            lambda: {"version": __import__("numpy").__version__},
+        checks.append(
+            _check(
+                "numpy",
+                lambda: {"version": __import__("numpy").__version__},
+            )
         )
-    )
-    checks.append(
-        _check(
-            "optional_modules",
-            lambda: {
-                name: bool(importlib.util.find_spec(name))
-                for name in ("PIL", "scipy", "pytest")
-            },
+        checks.append(
+            _check(
+                "optional_modules",
+                lambda: {
+                    name: bool(importlib.util.find_spec(name))
+                    for name in ("PIL", "scipy", "pytest")
+                },
+            )
         )
-    )
-    checks.append(_check("mpfb_interfaces", _interface_checks))
-    if payload.get("unit_tests", True):
-        checks.append(_check("mpfb_unit_tests", _run_unit_tests))
+        checks.append(_check("mpfb_interfaces", _interface_checks))
+        if payload.get("unit_tests", True):
+            checks.append(_check("mpfb_unit_tests", _run_unit_tests))
 
-    critical = [check for check in checks if check["name"] != "mpfb_unit_tests"]
-    return {
-        "ok": all(check["ok"] for check in critical),
-        "seconds": round(time.time() - started, 2),
-        "checks": checks,
-        "notes": [
-            "The MPFB extension namespace is bl_ext.blender_org.mpfb; a bare 'mpfb' import fails.",
-            "MCP exec does not prebind bpy; scripts must import it explicitly.",
-            "Blender Python has numpy but no PIL or scipy; all image work is numpy-only.",
-        ],
-    }
+        critical = []
+        for check in checks:
+            if check["name"] == "mpfb_unit_tests":
+                detail = check.get("detail") or {}
+                if detail.get("status") == "skipped":
+                    continue
+            critical.append(check)
+        return {
+            "ok": all(check["ok"] for check in critical),
+            "seconds": round(time.time() - started, 2),
+            "checks": checks,
+            "notes": [
+                "The MPFB extension namespace is bl_ext.blender_org.mpfb; a bare 'mpfb' import fails.",
+                "MCP exec does not prebind bpy; scripts must import it explicitly.",
+                "Blender Python has numpy but no PIL or scipy; all image work is numpy-only.",
+            ],
+        }
+    except Exception as exc:
+        return mc.error_result(exc)
 
 
 if __name__ == "__main__":

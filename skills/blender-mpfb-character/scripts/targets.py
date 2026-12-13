@@ -196,22 +196,22 @@ def _delta(before, after):
 
 def run(payload=None, op=None, object=None, region=None, limit=None, macro=None,
         target=None, value=None, set=None, name=None, **_):
-    payload = mc.merge_payload(
-        payload,
-        op=op,
-        object=object,
-        region=region,
-        limit=limit,
-        target=target,
-        value=value,
-        name=name,
-    )
-    if macro is not None:
-        payload["macro"] = mc.json_value(macro, "macro")
-    if set is not None:
-        payload["set"] = mc.json_value(set, "set")
-    op = payload.get("op", "get")
     try:
+        payload = mc.merge_payload(
+            payload,
+            op=op,
+            object=object,
+            region=region,
+            limit=limit,
+            target=target,
+            value=value,
+            name=name,
+        )
+        if macro is not None:
+            payload["macro"] = mc.json_value(macro, "macro")
+        if set is not None:
+            payload["set"] = mc.json_value(set, "set")
+        op = payload.get("op", "get")
         services = mc.get_services()
         target_service = services["TargetService"]
         human_props = services["HumanObjectProperties"]

@@ -40,18 +40,49 @@ import _bpyx as bx  # noqa: E402
 import _mpfb_common as mc  # noqa: E402
 import bpy  # noqa: E402
 
+TOOL = "mpfb_character"
+
+
+def _mark_data_tree(obj):
+    """Tag the generated object tree and its data so replace can clean it up."""
+    bx.tag(obj, TOOL)
+    if obj.data is not None:
+        bx.tag(obj.data, TOOL)
+    if obj.type == "MESH":
+        for slot in obj.material_slots:
+            if slot.material is not None:
+                bx.tag(slot.material, TOOL)
+    for child in obj.children:
+        _mark_data_tree(child)
+
 
 def _remove_generated_tree(obj):
+    meshes = []
+    materials = []
     for child in list(obj.children):
         _remove_generated_tree(child)
+    if obj.type == "MESH" and obj.data is not None:
+        meshes.append(obj.data)
+        materials.extend(
+            slot.material for slot in obj.material_slots if slot.material is not None
+        )
     bpy.data.objects.remove(obj, do_unlink=True)
+    for block in meshes + materials:
+        try:
+            if bx.owns(block, TOOL) and block.users == 0:
+                if isinstance(block, bpy.types.Mesh):
+                    bpy.data.meshes.remove(block)
+                elif isinstance(block, bpy.types.Material):
+                    bpy.data.materials.remove(block)
+        except Exception:
+            pass
 
 
 def run(payload=None, name=None, macro=None, replace=None, scale=None, **_):
-    payload = mc.merge_payload(payload, name=name, replace=replace, scale=scale)
-    if macro is not None:
-        payload["macro"] = mc.json_value(macro, "macro")
     try:
+        payload = mc.merge_payload(payload, name=name, replace=replace, scale=scale)
+        if macro is not None:
+            payload["macro"] = mc.json_value(macro, "macro")
         services = mc.get_services()
         human_service = services["HumanService"]
         target_service = services["TargetService"]
@@ -80,6 +111,7 @@ def run(payload=None, name=None, macro=None, replace=None, scale=None, **_):
         )
         human.name = name
         mc.mark_generated(human, macro)
+        _mark_data_tree(human)
         bpy.context.view_layer.objects.active = human
         human.select_set(True)
         bpy.context.view_layer.update()
