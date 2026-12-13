@@ -4,7 +4,7 @@ description: Create looping rain, falling snow, ash or embers in Blender. Add we
 license: MIT
 metadata:
   author: blender-agent-skills
-  version: "2.1.0"
+  version: "v2plus"
 ---
 
 # Weather effects

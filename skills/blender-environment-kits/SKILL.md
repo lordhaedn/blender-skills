@@ -4,7 +4,7 @@ description: Build Blender terrain from noise or a heightmap, scatter trees and 
 license: MIT
 metadata:
   author: blender-agent-skills
-  version: "2.1.0"
+  version: "v2plus"
 ---
 
 # Terrain, scatter and modular kits

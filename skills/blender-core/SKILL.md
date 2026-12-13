@@ -4,7 +4,7 @@ description: Run bpy in Blender 5.2 LTS or 5.3 through the Blender Lab MCP add-o
 license: MIT
 metadata:
   author: blender-agent-skills
-  version: "2.1.0"
+  version: "v2plus"
 ---
 
 # Blender for agents
