@@ -227,6 +227,7 @@ def convert_rest_paths(rest, exe):
         "--save-to", "--script", "--audio", "--hdri", "--image", "--spec",
         "--heightmap", "--export-heightmap", "--export-splat", "--export-points",
         "--curvature-map", "--ao-map", "--map", "--file", "--plate", "--source-dir",
+        "--reference", "--render-image", "--diff-path",
     }
     list_flags = {"--in", "--clips", "--textures"}
     value_flags = path_flags | list_flags

@@ -185,7 +185,7 @@ def check_skill(d, errs, warns):
         except SyntaxError as e:
             errs.append(f"{py.relative_to(ROOT)}: syntax error {e}")
             continue
-        if py.name == "_bpyx.py" or py.stem == "mcp_live":
+        if py.name.startswith("_") or py.stem == "mcp_live":
             continue
         doc = ast.get_docstring(tree) or ""
         if "Usage" not in doc:

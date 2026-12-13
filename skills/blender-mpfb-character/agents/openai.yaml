@@ -1,0 +1,4 @@
+interface:
+  display_name: "Blender MPFB Character"
+  short_description: "Generate and silhouette-match MPFB humans"
+  default_prompt: "Use $blender-mpfb-character to generate an MPFB human, render the orthographic views and compare the silhouette against a reference."
