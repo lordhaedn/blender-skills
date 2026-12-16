@@ -9,6 +9,13 @@ metadata:
 
 # Mesh and asset review
 
+`qa_check` and its `pass` flag are **technical QA**, not reference fidelity. A
+passing mesh check cannot prove silhouette, shape or color match to a reference
+photo. Route reference probing, orthographic comparison renders, contact sheets,
+silhouette IoU/profile checks, palette sampling and completion gating to
+`blender-reference-fidelity`. Use this skill for topology, UVs, weights,
+materials, missing textures and multi-angle technical previews.
+
 Inspect one coherent asset at a time. Include parts whose contacts matter. Exclude unused high-poly sources, cages, cutters and alternate LODs. A book and its cover can be checked together. A row of unrelated props will produce meaningless separation reports.
 
 ## Get measurements and images
@@ -51,4 +58,4 @@ Geometry checks use evaluated meshes unless `--no-modifiers` is set. UV, materia
 
 `--eps` controls near-coplanar distance and `--tol` controls attachment tolerance in scene units. Match the physical scale of the asset. Above `--max-tris` (300,000 by default) overlap and detachment checks are skipped. The overlap raster samples at most `--uv-sample` faces (10,000 by default; `0` samples every face), so UV percentages on huge meshes are estimates. Inspect individual parts and neighboring interfaces, or deliberately raise the thresholds with sufficient memory. Avoid claiming full coverage from a partial check.
 
-Report concrete defects by object, measured size or triangle count, supported exceptions and residual uncertainty. If repair was requested, rerun on the **saved** result. For exported files use `blender-interchange-qa` as well.
+Report concrete defects by object, measured size or triangle count, supported exceptions and residual uncertainty. If repair was requested, rerun on the **saved** result. For exported files use `blender-interchange-qa` as well. For reference matching, pass the `qa_check` JSON to `fidelity_gate` and inspect the full-resolution paired render panels from `blender-reference-fidelity`; technical pass alone is not visual acceptance.

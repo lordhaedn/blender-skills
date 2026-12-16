@@ -273,7 +273,8 @@ def run(file=None, source_objects=None, dimensions=None, tolerance=0.01, max_tri
         if not checks[key]:
             errors.append(f"requirement failed: {key}")
     return {"ok": True, "pass": not errors, "errors": errors, "file": path, "bytes": os.path.getsize(path),
-            "frame": measured, "source": source, "imported": facts, "positions": positions}
+            "frame": measured, "source": source, "imported": facts, "positions": positions,
+            "names": list(names) if names else []}
 
 
 if __name__ == "__main__":

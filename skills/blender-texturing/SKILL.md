@@ -11,6 +11,11 @@ metadata:
 
 Start from an established base material. Decide where the object is touched, exposed to weather, assembled or repeatedly cleaned. Choose a few places where surface history changes with use. Preserve quiet areas that make the changes readable.
 
+For reference-driven assets, sample region colors with `sample_palette` and keep
+albedo separate from reference lighting. Judge shape and material variation with
+neutral-light swatch and `render_compare` panels at native resolution; do not
+transfer baked photographic highlights into Base Color.
+
 ## Build a controlled layer
 
 ```bash

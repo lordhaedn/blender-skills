@@ -191,3 +191,29 @@ human2 = HumanService.deserialize_from_dict(human_info, settings)
 `unit_tests`, `bake_shapekeys`, `save_new_human_presets`, `export_copy`.
 About 140 `bpy.ops.mpfb.*` operators are registered. The skill scripts use
 services directly, which is easier to script than operator context.
+
+
+## Body measurement definitions (`measure_human`)
+
+`measure_human` evaluates base-mesh world coordinates with the helper MASK and
+SUBSURF modifiers temporarily disabled, so shape keys/macros are measured and
+vertex-group indices stay aligned with the base mesh. Regions use the MPFB
+`body`, `ears`, `joint-jaw`, `joint-neck`, `joint-pelvis`, `joint-l/r-shoulder`
+and `fingernails` vertex groups.
+
+- `body_height`: body-group bbox height.
+- `head_height`: crown (body bbox max z) minus mean `joint-jaw` anchor z.
+- `head_height_ratio`: `head_height / body_height`.
+- `shoulder_width`: absolute X distance between mean `joint-l-shoulder` and
+  `joint-r-shoulder` anchors (anchors are the mean of their 8-vertex groups).
+- `hip_width`: X span of body vertices within +/-1.5% of `body_height` around the
+  mean `joint-pelvis` anchor z, limited to a central band near shoulder width so
+  arms and hands do not join the cross-section.
+- `leg_length`: mean `joint-pelvis` anchor z minus body bbox min z.
+- Ratios divide each measurement by `body_height`. Values are world scene units
+  (meters at metric unit scale 1.0).
+
+Missing optional groups produce warnings and null measurements; `face`/`torso`
+regions raise explicit errors when their neck/jaw or neck/pelvis anchors are
+missing. Returned region boxes (`min`, `max`, `center`, `dimensions`, `vertices`)
+can be passed as `focus_box` to `blender-reference-fidelity`'s `render_compare`.

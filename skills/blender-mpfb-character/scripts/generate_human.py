@@ -126,7 +126,7 @@ def run(payload=None, name=None, macro=None, replace=None, scale=None, **_):
             "requested_macro": macro,
             "applied_macro": applied,
             "macro_target_count": len(stack),
-            "next": "Run setup_cameras with object=%r, then render_views." % human.name,
+            "next": "Run measure_human with object=%r, then use blender-reference-fidelity for probing, comparison and gating." % human.name,
         }
     except Exception as exc:
         return mc.error_result(exc)

@@ -1,7 +1,7 @@
 {
   "name": "blender-agent-skills",
   "version": "v2plus",
-  "description": "33 Blender skills for modeling, materials, characters, rigging, animation, shots and export verification in live or headless workflows.",
+  "description": "34 Blender skills for modeling, materials, characters, rigging, animation, shots and export verification in live or headless workflows.",
   "author": { "name": "lordhaedn" },
   "homepage": "https://github.com/lordhaedn/blender-skills",
   "repository": "https://github.com/lordhaedn/blender-skills",
