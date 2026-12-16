@@ -29,6 +29,11 @@ Read `hair`, `surface_modifiers`, `modifiers`, `curves`, `length_mean_m` and `ro
 4. Tune the strand radius against actual pixel coverage. At scale 1, `--radius 0.00005` gives a fine strand. Balance fewer children with thickness and check the silhouette against both light and dark backgrounds. For short fur start with `--length 0.025 --droop 0.3 --clump 0.3`.
 5. The generated Principled Hair material uses Chiang and melanin. Increase melanin for darker hair and vary roughness to widen highlights. Judge under a rim light and the actual key, then scrub a turn or head movement to catch floating roots.
 
+For reference work, compare the hair mass and hairline silhouette on the
+assembled character with `blender-reference-fidelity` (`render_compare` clay and
+silhouette passes at full resolution) before refining strand detail; record the
+reviewed evidence in the fidelity manifest.
+
 ## Convert to game hair
 
 ```bash

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Blender Reference Fidelity"
+  short_description: "Probe references and gate visual fidelity"
+  default_prompt: "Use $blender-reference-fidelity to probe the reference images, render orthographic comparison passes, compare silhouettes and palettes, and gate completion with reviewed evidence."

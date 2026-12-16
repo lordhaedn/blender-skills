@@ -1,5 +1,12 @@
 # Changelog
 
+## [reference-fidelity] - 2026-12-16
+
+- **Split reference matching from MPFB:** `blender-mpfb-character` now owns only environment checks, human generation, macro/detail/expression targets, body measurement and JSON/MHM serialization. Added `measure_human` with documented body measurements, ratios, units and world-space `focus_box` region boxes. Removed `setup_cameras`, `render_views`, `compare_silhouette` and `references/verification.md` from the skill.
+- **New `blender-reference-fidelity` skill:** generic numpy-only reference matching for any assembled Blender asset without MPFB dependencies. Added `reference_probe` (normalized top-left spec, crop/part/palette measurements, atomic spec updates), `render_compare` (temporary orthographic `shaded`/`clay`/`silhouette` passes, assembled-object framing and full state restore, per-view comparison JSON and paired contact sheet), `compare_silhouette` (moved, with aspect delta, width profiles and `profile_max_error`), `sample_palette` (deterministic sRGB/linear/hex palettes, transparency handling, render deltas and swatch sheets) and `fidelity_gate` (fresh comparison thresholds, manifest part evidence/reviewed attestations, saved-blend freshness, QA and `--names` export evidence).
+- **Workflow and docs:** added reference-driven staged loop, checkpoint/idempotent-build rules, evidence manifest schema and definition of done; updated workflow, clothing, hair, materials, texturing, rigging, asset-QA, interchange-QA, core routing, README, AGENTS and plugin catalogs. `check_export` now records the `--names` list for gate evidence.
+- **Tests:** moved and adapted silhouette/camera/render coverage to `tests/test_reference.py`, added probe, render_compare state/cleanup/failure, palette, gate and runner `--require-pass` tests, and added real MPFB `measure_human` and removed-tool tests in `tests/test_mpfb.py`.
+
 ## [v2plus] - 2026-12-13
 
 Fork release line, diverging from upstream 2.0.0. Summary of changes since the fork:

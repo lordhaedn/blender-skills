@@ -47,7 +47,8 @@ The final JSON reports `backend` as `mcp` or `cli`; MCP results also include `li
 | Scene units, paths, libraries | `blender-scene-setup` | `scene_audit` |
 | Mechanical forms, shading | `blender-hardsurface-modeling` | `apply_stack` |
 | Organic detail | `blender-sculpting` | `sculpt_ops` |
-| MPFB human characters | `blender-mpfb-character` | `env_check`, `generate_human`, `setup_cameras`, `render_views`, `targets`, `compare_silhouette` |
+| MPFB human bodies | `blender-mpfb-character` | `env_check`, `generate_human`, `targets`, `measure_human` |
+| Reference matching and fidelity gate | `blender-reference-fidelity` | `reference_probe`, `render_compare`, `compare_silhouette`, `sample_palette`, `fidelity_gate` |
 | Topology and UVs | `blender-retopology-uv` | `auto_retopo`, `uv_pack`, `texel_density` |
 | Principled texture sets | `blender-pbr-materials` | `build_pbr_material` |
 | Wear, painting, stickers | `blender-texturing` | `smart_material`, `decal` |

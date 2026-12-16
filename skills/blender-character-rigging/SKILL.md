@@ -49,6 +49,11 @@ python skills/blender-core/scripts/run_in_blender.py --blend skinned.blend --too
 
 Read `missing_roles`. A missing bone means the corresponding motion was never tested. Review the actual evaluated mesh. Keep stress poses in a separate file. `--clear` removes the generated test action and restores the previous action, recorded IK/FK controls and original range if unchanged. Do production work from `skinned.blend`.
 
+For reference-driven characters, render a pose sheet with
+`blender-reference-fidelity` (`render_compare` full-resolution shaded/clay views)
+to check eye aim, hand shapes and gestures against the reference; keep pose
+evidence in the manifest for `fidelity_gate`.
+
 ## Prepare a destination skeleton
 
 - For `--rig rig --game-skeleton` use a copy of the validated bind. The script creates a constrained root and deform hierarchy, strips `DEF-` unless `--keep-prefix`, redirects Armature modifiers and may reparent the meshes. It refuses to delete an existing game rig. Use the returned `game_skeleton.name`.

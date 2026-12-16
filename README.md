@@ -1,6 +1,6 @@
 <p align="center"><img src="assets/banner.png" width="420" alt="Blender Agent Skills"></p>
 
-<p align="center"><strong>Blender Agent Skills v2plus · 33 skills · 51 headless tools</strong><br>Blender workflows for Codex, Claude Code, OpenCode, Gemini CLI, Copilot, and Cursor.</p>
+<p align="center"><strong>Blender Agent Skills v2plus · 34 skills · 54 headless tools</strong><br>Blender workflows for Codex, Claude Code, OpenCode, Gemini CLI, Copilot, and Cursor.</p>
 
 Give an agent a Blender scene and a measurable goal. It can inspect the scene, change a working copy, render evidence and check what survived export. Start with [blender-core](skills/blender-core/SKILL.md) and load the specialist for the next step.
 
@@ -19,13 +19,14 @@ Install the MCP extension by Blender Lab from `projects.blender.org/lab/blender_
 v2plus is this fork's release line, diverging from upstream 2.0.0. Changes since the fork:
 
 - **Blender Lab MCP-first runner** — tools run inside a live Blender session and fall back to a headless CLI automatically; `--live` requires MCP and `--cli` forces a reproducible process.
-- **New [MPFB character](skills/blender-mpfb-character/SKILL.md) skill** — generate, tune and silhouette-match MPFB/MakeHuman humans with six headless tools (`env_check`, `generate_human`, `setup_cameras`, `render_views`, `targets`, `compare_silhouette`).
+- **MPFB body creation and [reference fidelity](skills/blender-reference-fidelity/SKILL.md) split** — `blender-mpfb-character` covers generation, tuning and measurement (`env_check`, `generate_human`, `targets`, `measure_human`); `blender-reference-fidelity` adds generic reference probing, orthographic comparison renders, silhouette/profile/palette metrics, paired contact sheets and a completion gate (`reference_probe`, `render_compare`, `compare_silhouette`, `sample_palette`, `fidelity_gate`).
 - **Faster, leaner checks** — asset QA keeps geometry in NumPy arrays (peak RSS 1.28 GB → 0.92 GB on a 300k-triangle mesh), UV overlap on a stacked 90k-face layout drops 1.16 s → 0.08 s, texel density is 6.1x faster, UV collapse 4.4x and the weather mask 4.9x on 180k–251k element meshes.
 - **Checkout-only install** — the Node.js installer and npm packaging are gone; use the Bash or PowerShell installer from a clone.
 
 | Ask your agent to… | Skill | Evidence to expect |
 |---|---|---|
-| Generate and match a human character to a reference | [MPFB character](skills/blender-mpfb-character/SKILL.md) | Seeded body and macro targets, fixed orthographic silhouette renders and a normalized IoU report |
+| Generate and measure an MPFB human body | [MPFB character](skills/blender-mpfb-character/SKILL.md) | Seeded body, macro/detail targets, body measurements, ratios and region boxes |
+| Match any assembled asset to reference photos and gate completion | [Reference fidelity](skills/blender-reference-fidelity/SKILL.md) | Reference spec, orthographic shaded/clay/silhouette panels, IoU/profile/palette metrics, manifest evidence and `fidelity_gate` |
 | Run a check inside an open scene | [Core](skills/blender-core/SKILL.md) | `backend: mcp` with no re-path, or a CLI fallback reason |
 
 Agents can discover installed commands with `--list`, query their JSON argument schemas and enforce checks with `--require-pass`. The [extension checker](skills/blender-addon-development/SKILL.md) also tests packaged add-ons through two registration cycles when requested.
@@ -103,7 +104,8 @@ Use [interchange QA](skills/blender-interchange-qa/SKILL.md) to check the import
 | [`blender-texture-baking`](skills/blender-texture-baking/SKILL.md) | Bake normals, AO, curvature, IDs and packed maps |
 | [`blender-geometry-nodes`](skills/blender-geometry-nodes/SKILL.md) | Build and inspect procedural modifiers from JSON |
 | [`blender-gaussian-splats`](skills/blender-gaussian-splats/SKILL.md) | Inspect PLY or SPZ scans and filter a copy with native 5.3 splats |
-| [`blender-mpfb-character`](skills/blender-mpfb-character/SKILL.md) | Generate, tune and silhouette-match MPFB human characters |
+| [`blender-mpfb-character`](skills/blender-mpfb-character/SKILL.md) | Generate, tune and measure MPFB human bodies and region boxes |
+| [`blender-reference-fidelity`](skills/blender-reference-fidelity/SKILL.md) | Probe references, compare assembled silhouettes and palettes, and gate fidelity |
 | [`blender-character-rigging`](skills/blender-character-rigging/SKILL.md) | Build Rigify rigs, bind meshes and test joint deformation |
 | [`blender-facial-shapekeys`](skills/blender-facial-shapekeys/SKILL.md) | Check actual deformation of expressions, visemes and corrective keys |
 | [`blender-animation`](skills/blender-animation/SKILL.md) | Retarget motion, bake actions and test loop boundaries |

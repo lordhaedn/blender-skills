@@ -135,14 +135,7 @@ def run(payload=None, unit_tests=None, **_):
         checks.append(
             _check(
                 "bpy",
-                lambda: {
-                    "version": bpy.app.version_string,
-                    "engine": bpy.context.scene.render.engine,
-                    "engines": [
-                        item.identifier
-                        for item in bpy.types.RenderSettings.bl_rna.properties["engine"].enum_items
-                    ],
-                },
+                lambda: {"version": bpy.app.version_string},
             )
         )
         checks.append(

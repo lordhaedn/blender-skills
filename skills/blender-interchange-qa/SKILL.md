@@ -21,8 +21,14 @@ python skills/blender-core/scripts/run_in_blender.py --tool check_export --requi
 
 **Same asset before and after transfer.** Supply the saved source file and the exact source meshes that should appear together in one export. Use a matched pose. For a rig, give the skinned mesh names, not the armature name.
 
+For reference-driven assets, pass `--names` with the manifest's expected
+`export_names` and save the result JSON for `fidelity_gate` (its `names` field is
+checked against the manifest). Emphasize render/re-import object-name and
+material assignment checks in addition to dimensions; dimensions alone cannot
+prove identity or appearance.
+
 ```bash
-python skills/blender-core/scripts/run_in_blender.py --blend rig.blend --tool check_export --require-pass -- --file //export/Hero.glb --source-objects Body Shirt --frame 1 --require uv skin morphs animation
+python skills/blender-core/scripts/run_in_blender.py --blend rig.blend --tool check_export --require-pass -- --file //export/Hero.glb --source-objects Body Shirt --names Body Shirt --frame 1 --require uv skin morphs animation
 ```
 
 `check_export.py` runs **only in a disposable background process**. It measures the source if requested and then resets that process before importing. It never saves. Use a fresh invocation per delivery. Formats include GLB/glTF, FBX, USD/USDZ, OBJ, STL, PLY and Alembic with mesh content.

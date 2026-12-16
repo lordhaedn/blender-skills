@@ -33,6 +33,14 @@ Color space is an image datablock property. If a file is used both as color and 
 
 The baker uses `T_Name_BC` for albedo and `T_Name_A` for opacity. A supplied ORM takes precedence over separate AO, roughness and metallic files. Check the packed channels individually. Principled has no direct AO input. Avoid multiplying AO into an albedo that will receive physical lighting.
 
+For reference matching, sample dominant palette colors with
+`sample_palette` (its `srgb` values pass directly to `build_pbr_material
+--color`) and compare reference/render swatches. Separate albedo from lighting
+in the reference photo rather than copying shaded pixels. Add roughness, sheen
+and normal variation for leather, satin and brass, and verify with neutral-light
+swatch/compare renders from `render_compare` instead of judging flat Principled
+colors.
+
 ## Tune the light response
 
 - Treat clean painted surfaces as dielectric and exposed metal as metallic. Use intermediates for mixtures and filtered boundaries. Inspect base color without baked lighting. `--color` accepts sRGB values from 0 to 1. Direct BSDF socket values are scene-linear.

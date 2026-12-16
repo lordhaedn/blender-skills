@@ -1,4 +1,4 @@
 interface:
   display_name: "Blender MPFB Character"
-  short_description: "Generate and silhouette-match MPFB humans"
-  default_prompt: "Use $blender-mpfb-character to generate an MPFB human, render the orthographic views and compare the silhouette against a reference."
+  short_description: "Create and measure MPFB human bodies"
+  default_prompt: "Use $blender-mpfb-character to generate and tune an MPFB human body and measure its proportions for the character pipeline."

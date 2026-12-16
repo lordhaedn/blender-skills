@@ -41,4 +41,12 @@ python skills/blender-core/scripts/run_in_blender.py --blend stress.blend --tool
 | Fails only on a body shape | Check the matching garment key, value and active driver. |
 | Layers slide against one another | Use a shared deformation reference. Check adjacent layers as well as skin. |
 
+For reference matching, build loose garments, hats, sashes and coats as sewn
+panels or volumes against `reference_probe` part measurements rather than
+body shells; use `measure_human` region boxes for fit targets. Compare the
+assembled silhouette (body plus garment/accessories) with
+`render_compare` at full resolution and check layer order at neckline, cuffs,
+waist and hem in addition to penetration checks. Record reviewed evidence in the
+manifest for `fidelity_gate`.
+
 Review the worst and neighboring frames, plus the silhouette from behind. Use `blender-asset-qa` for mesh quality. For a Roblox layered accessory, preserve the official cage topology, vertex order and UVs as described in `blender-export-pipelines/references/roblox.md`.
